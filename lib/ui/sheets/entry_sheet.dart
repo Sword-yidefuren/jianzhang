@@ -262,7 +262,7 @@ class _EntryFormState extends State<EntryForm> {
                         const SizedBox(height: 3),
                         Text(
                           _editing ? '改完直接保存' : '金额、分类、日期都可以改',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             color: AppColors.muted,
                           ),
@@ -292,7 +292,7 @@ class _EntryFormState extends State<EntryForm> {
                 children: [
                   _DirectionToggle(value: _direction, onChanged: _setDirection),
                   const SizedBox(height: 24),
-                  const Text(
+                  Text(
                     '金额',
                     style: TextStyle(
                       fontSize: 11,
@@ -328,7 +328,7 @@ class _EntryFormState extends State<EntryForm> {
                             LengthLimitingTextInputFormatter(12),
                           ],
                           style: AppTheme.numeric(size: 38, color: accent),
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             hintText: '0.00',
                             hintStyle: TextStyle(
                               fontSize: 38,
@@ -357,14 +357,14 @@ class _EntryFormState extends State<EntryForm> {
                     const SizedBox(height: 4),
                     Text(
                       _amountError!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: AppColors.expense,
                         fontSize: 11.5,
                       ),
                     ),
                   ],
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '分类',
                     style: TextStyle(
                       fontSize: 11,
@@ -381,7 +381,7 @@ class _EntryFormState extends State<EntryForm> {
                     onSelected: (name) => setState(() => _category = name),
                   ),
                   const SizedBox(height: 24),
-                  const Text(
+                  Text(
                     '账户',
                     style: TextStyle(
                       fontSize: 11,
@@ -420,13 +420,13 @@ class _EntryFormState extends State<EntryForm> {
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF8F5EE),
+                        color: AppColors.input,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: AppColors.line),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.calendar_today_rounded,
                             size: 16,
                             color: AppColors.muted,
@@ -440,7 +440,7 @@ class _EntryFormState extends State<EntryForm> {
                             ),
                           ),
                           const Spacer(),
-                          const Icon(
+                          Icon(
                             Icons.chevron_right_rounded,
                             size: 18,
                             color: AppColors.faint,
@@ -492,7 +492,7 @@ class _EntryFormState extends State<EntryForm> {
           ),
           Container(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.card,
               border: Border(top: BorderSide(color: AppColors.line)),
             ),
@@ -628,7 +628,7 @@ class _CategoryGrid extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: selected == category.name
                           ? accent.withValues(alpha: 0.1)
-                          : const Color(0xFFF8F5EE),
+                          : AppColors.input,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: selected == category.name

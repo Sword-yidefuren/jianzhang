@@ -135,8 +135,8 @@ class _AddButton extends StatelessWidget {
         child: Container(
           width: 44,
           height: 44,
-          decoration: const BoxDecoration(
-            color: AppColors.ink,
+          decoration: BoxDecoration(
+            color: AppColors.panel,
             shape: BoxShape.circle,
           ),
           child: const Icon(
@@ -210,7 +210,7 @@ class _Sidebar extends StatelessWidget {
     ];
     return Container(
       width: 224,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.paperDeep,
         border: Border(right: BorderSide(color: AppColors.line)),
       ),
@@ -227,7 +227,7 @@ class _Sidebar extends StatelessWidget {
                     height: 42,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: AppColors.ink,
+                      color: AppColors.panel,
                       borderRadius: BorderRadius.circular(13),
                     ),
                     child: const Text(
@@ -240,10 +240,10 @@ class _Sidebar extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 11),
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         '简账',
                         style: TextStyle(
                           fontSize: 18,
@@ -251,7 +251,7 @@ class _Sidebar extends StatelessWidget {
                           letterSpacing: 1,
                         ),
                       ),
-                      SizedBox(height: 1),
+                      const SizedBox(height: 1),
                       Text(
                         'LOCAL LEDGER',
                         style: TextStyle(
@@ -282,7 +282,7 @@ class _Sidebar extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   decoration: BoxDecoration(
-                    color: AppColors.ink,
+                    color: AppColors.panel,
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: const Row(
@@ -320,13 +320,13 @@ class _Sidebar extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.shield_outlined,
                           size: 13,
                           color: AppColors.faint,
                         ),
                         const SizedBox(width: 5),
-                        const Text(
+                        Text(
                           '本地存储',
                           style: TextStyle(
                             fontSize: 10,
@@ -337,7 +337,7 @@ class _Sidebar extends StatelessWidget {
                         const Spacer(),
                         Text(
                           '${controller.totalCount} 笔',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 9.5,
                             color: AppColors.faint,
                           ),
@@ -345,7 +345,7 @@ class _Sidebar extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    const Text(
+                    Text(
                       '数据只在这台设备上，不上传、不联网。',
                       style: TextStyle(
                         fontSize: 9.5,
@@ -413,7 +413,7 @@ class _NavItem extends StatelessWidget {
               Container(
                 width: 5,
                 height: 5,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.accent,
                   shape: BoxShape.circle,
                 ),

@@ -53,7 +53,7 @@ class _QuickRecordSheetState extends State<_QuickRecordSheet> {
       padding: EdgeInsets.only(bottom: insets),
       child: Container(
         height: height,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.paper,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
@@ -72,7 +72,7 @@ class _QuickRecordSheetState extends State<_QuickRecordSheet> {
               padding: const EdgeInsets.fromLTRB(20, 12, 10, 8),
               child: Row(
                 children: [
-                  const Text(
+                  Text(
                     '记一笔',
                     style: TextStyle(
                       fontSize: 20,

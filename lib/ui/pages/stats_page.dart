@@ -100,7 +100,7 @@ class _StatsPageState extends State<StatsPage> {
             const Spacer(),
             Text(
               '${entries.length} 笔',
-              style: const TextStyle(fontSize: 11, color: AppColors.faint),
+              style: TextStyle(fontSize: 11, color: AppColors.faint),
             ),
           ],
         ),
@@ -120,7 +120,7 @@ class _StatsPageState extends State<StatsPage> {
                           _yearView
                               ? '$_year年${_direction.label}'
                               : '本月${_direction.label}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
                             letterSpacing: 1.2,
                             color: AppColors.muted,
@@ -198,10 +198,7 @@ class _StatsPageState extends State<StatsPage> {
                   const Spacer(),
                   Text(
                     _direction == EntryDirection.expense ? '支出趋势' : '收入趋势',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.faint,
-                    ),
+                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
                   ),
                 ],
               ),
@@ -244,10 +241,7 @@ class _StatsPageState extends State<StatsPage> {
                   const Spacer(),
                   Text(
                     '占 ${_direction.label}比例',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.faint,
-                    ),
+                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
                   ),
                 ],
               ),
@@ -267,7 +261,7 @@ class _StatsPageState extends State<StatsPage> {
         Center(
           child: Text(
             '$periodLabel · 共 ${summary.count} 笔账',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10.5,
               color: AppColors.faint,
               letterSpacing: 0.6,

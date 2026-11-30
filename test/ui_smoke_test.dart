@@ -5,6 +5,7 @@ import 'package:jianzhang/data/ledger_entry.dart';
 import 'package:jianzhang/data/ledger_store.dart';
 import 'package:jianzhang/domain/categories.dart';
 import 'package:jianzhang/state/ledger_controller.dart';
+import 'package:jianzhang/ui/theme.dart';
 import 'package:jianzhang/ui/widgets/quick_entry.dart';
 
 LedgerController _controller({bool withData = true}) {
@@ -176,6 +177,34 @@ void main() {
     expect(find.text('详细记'), findsOneWidget);
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
+    _expectNoLayoutError(tester);
+  });
+
+  testWidgets('设置页可以切换深色和浅色', (tester) async {
+    final controller = _controller(withData: false);
+    controller.setThemeMode('light');
+    await _pumpApp(tester, controller, size: const Size(430, 900));
+
+    expect(AppColors.isDark, isFalse);
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+
+    expect(controller.themeMode, 'dark');
+    expect(AppColors.isDark, isTrue);
+    final scaffold = tester.element(find.byType(Scaffold).first);
+    expect(Theme.of(scaffold).brightness, Brightness.dark);
+    _expectNoLayoutError(tester);
+
+    await tester.tap(find.text('外观'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('浅色'));
+    await tester.pumpAndSettle();
+    expect(controller.themeMode, 'light');
+    expect(AppColors.isDark, isFalse);
     _expectNoLayoutError(tester);
   });
 

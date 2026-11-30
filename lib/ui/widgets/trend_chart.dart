@@ -123,7 +123,7 @@ class _TrendPainter extends CustomPainter {
           canvas,
           Money.format(values[i]),
           Offset(left + barWidth / 2, chartBottom - barHeight - 20),
-          const TextStyle(
+          TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
@@ -176,13 +176,13 @@ class MetricCell extends StatelessWidget {
     super.key,
     required this.label,
     required this.value,
-    this.color = AppColors.ink,
+    this.color,
     this.align = CrossAxisAlignment.start,
   });
 
   final String label;
   final String value;
-  final Color color;
+  final Color? color;
   final CrossAxisAlignment align;
 
   @override
@@ -192,14 +192,17 @@ class MetricCell extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10.5,
             letterSpacing: 0.6,
             color: AppColors.faint,
           ),
         ),
         const SizedBox(height: 6),
-        Text(value, style: AppTheme.numeric(size: 18, color: color)),
+        Text(
+          value,
+          style: AppTheme.numeric(size: 18, color: color ?? AppColors.ink),
+        ),
       ],
     );
   }

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
@@ -18,15 +17,6 @@ const _seedDemo = bool.fromEnvironment('JIANZHANG_SEED_DEMO');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      statusBarBrightness: Brightness.light,
-      systemNavigationBarColor: AppColors.card,
-      systemNavigationBarIconBrightness: Brightness.dark,
-    ),
-  );
 
   Object? lastError;
   StackTrace? lastStack;
@@ -98,7 +88,7 @@ class _StartupErrorApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
+      theme: AppTheme.current(Brightness.light),
       home: Scaffold(
         body: Center(
           child: ConstrainedBox(
@@ -108,7 +98,7 @@ class _StartupErrorApp extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.storage_rounded,
                     size: 40,
                     color: AppColors.expense,
@@ -122,14 +112,14 @@ class _StartupErrorApp extends StatelessWidget {
                   Text(
                     '$error',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       height: 1.6,
                       color: AppColors.muted,
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text(
+                  Text(
                     '请确认应用数据目录可写，然后重新打开。',
                     style: TextStyle(fontSize: 11, color: AppColors.faint),
                   ),

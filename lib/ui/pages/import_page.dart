@@ -168,7 +168,7 @@ class _ImportPageState extends State<ImportPage> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.error_outline_rounded,
                           size: 17,
                           color: AppColors.expense,
@@ -177,7 +177,7 @@ class _ImportPageState extends State<ImportPage> {
                         Expanded(
                           child: Text(
                             error,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.expense,
                               height: 1.5,
@@ -277,7 +277,7 @@ class _HowToCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.line),
             ),
-            child: const Row(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
@@ -331,7 +331,7 @@ class _Step extends StatelessWidget {
           ),
           child: Text(
             number,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 9.5,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.6,
@@ -354,7 +354,7 @@ class _Step extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 detail,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   color: AppColors.muted,
                   height: 1.55,
@@ -408,7 +408,7 @@ class _PickerCard extends StatelessWidget {
                       padding: EdgeInsets.all(13),
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(
+                  : Icon(
                       Icons.upload_file_rounded,
                       size: 22,
                       color: AppColors.accent,
@@ -427,7 +427,7 @@ class _PickerCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               '支持 CSV / Excel，可一次选多个',
               style: TextStyle(fontSize: 11, color: AppColors.faint),
             ),
@@ -475,7 +475,7 @@ class _FileResultCard extends StatelessWidget {
               ),
               Text(
                 '${result.importableCount} 笔',
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
           ),
@@ -485,22 +485,19 @@ class _FileResultCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   '支出 ${Money.format(result.expenseCents)}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.expense,
-                  ),
+                  style: TextStyle(fontSize: 11, color: AppColors.expense),
                 ),
               ),
               Expanded(
                 child: Text(
                   '收入 ${Money.format(result.incomeCents)}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.income),
+                  style: TextStyle(fontSize: 11, color: AppColors.income),
                 ),
               ),
               if (result.skippedRows > 0)
                 Text(
                   '跳过 ${result.skippedRows} 行',
-                  style: const TextStyle(fontSize: 11, color: AppColors.faint),
+                  style: TextStyle(fontSize: 11, color: AppColors.faint),
                 ),
             ],
           ),
@@ -520,7 +517,7 @@ class _PlanCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.ink,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -634,7 +631,7 @@ class _PrivacyNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Column(
         children: [
           Icon(Icons.shield_outlined, size: 18, color: AppColors.faint),

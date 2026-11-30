@@ -52,7 +52,7 @@ class SavingsPage extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Text(
+                  Text(
                     '存钱目标',
                     style: TextStyle(
                       fontSize: 15,
@@ -66,10 +66,7 @@ class SavingsPage extends StatelessWidget {
                             controller.yearGoalCents == 0
                         ? '还没有设置'
                         : '点数字修改',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.faint,
-                    ),
+                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
                   ),
                 ],
               ),
@@ -88,7 +85,7 @@ class SavingsPage extends StatelessWidget {
                 onTap: () => _editGoal(context, isYear: true),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 '存钱数字就是首页的结余，不会另外复制一笔账。',
                 style: TextStyle(
                   fontSize: 10.5,
@@ -221,7 +218,7 @@ class _SloganCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.flag_outlined, size: 18, color: AppColors.accent),
+            Icon(Icons.flag_outlined, size: 18, color: AppColors.accent),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -335,7 +332,7 @@ class _SavingsHero extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             caption,
-            style: const TextStyle(fontSize: 10.5, color: AppColors.faint),
+            style: TextStyle(fontSize: 10.5, color: AppColors.faint),
           ),
           if (hasGoal) ...[
             const SizedBox(height: 18),
@@ -408,10 +405,7 @@ class _GoalRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: AppColors.faint,
-                    ),
+                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
                   ),
                 ],
               ),
@@ -424,11 +418,7 @@ class _GoalRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: AppColors.faint,
-            ),
+            Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.faint),
           ],
         ),
       ),

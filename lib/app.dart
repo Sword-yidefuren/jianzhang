@@ -1,29 +1,88 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'state/ledger_controller.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
-class JianzhangApp extends StatelessWidget {
+class JianzhangApp extends StatefulWidget {
   const JianzhangApp({super.key, required this.controller});
 
   final LedgerController controller;
 
   @override
+  State<JianzhangApp> createState() => _JianzhangAppState();
+}
+
+class _JianzhangAppState extends State<JianzhangApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (mounted) setState(() {});
+  }
+
+  ThemeMode get _themeMode {
+    return switch (widget.controller.themeMode) {
+      'dark' => ThemeMode.dark,
+      'light' => ThemeMode.light,
+      _ => ThemeMode.system,
+    };
+  }
+
+  Brightness get _effectiveBrightness {
+    if (widget.controller.themeMode == 'dark') return Brightness.dark;
+    if (widget.controller.themeMode == 'light') return Brightness.light;
+    return WidgetsBinding.instance.platformDispatcher.platformBrightness;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '简账',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      home: AppShell(controller: controller),
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final brightness = _effectiveBrightness;
+        AppColors.apply(brightness);
+        final dark = brightness == Brightness.dark;
+        SystemChrome.setSystemUIOverlayStyle(
+          SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+            statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor: AppColors.card,
+            systemNavigationBarIconBrightness: dark
+                ? Brightness.light
+                : Brightness.dark,
+          ),
+        );
+        return MaterialApp(
+          title: '简账',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.current(Brightness.light),
+          darkTheme: AppTheme.current(Brightness.dark),
+          themeMode: _themeMode,
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: AppShell(controller: widget.controller),
+        );
+      },
     );
   }
 }

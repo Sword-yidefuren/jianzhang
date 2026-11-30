@@ -38,7 +38,7 @@ class CategoryDonut extends StatelessWidget {
             children: [
               Text(
                 direction == EntryDirection.expense ? '支出' : '收入',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10.5,
                   letterSpacing: 1.6,
                   fontWeight: FontWeight.w600,
@@ -165,7 +165,7 @@ class _CategoryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (totals.isEmpty) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.symmetric(vertical: 28),
         child: Text(
           '这个月还没有账目',
@@ -192,7 +192,7 @@ class _CategoryList extends StatelessWidget {
               children: [
                 Text(
                   '另有 ${totals.length - maxRows} 个分类',
-                  style: const TextStyle(fontSize: 11, color: AppColors.faint),
+                  style: TextStyle(fontSize: 11, color: AppColors.faint),
                 ),
                 const Spacer(),
                 Text(
@@ -201,7 +201,7 @@ class _CategoryList extends StatelessWidget {
                         .skip(maxRows)
                         .fold(0, (sum, item) => sum + item.amountCents),
                   ),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     color: AppColors.faint,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -252,7 +252,7 @@ class _CategoryRow extends StatelessWidget {
                     Expanded(
                       child: Text(
                         total.category,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: AppColors.ink,
@@ -261,7 +261,7 @@ class _CategoryRow extends StatelessWidget {
                     ),
                     Text(
                       '${(percent * 100).round()}%',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         color: AppColors.faint,
                         fontFeatures: [FontFeature.tabularFigures()],

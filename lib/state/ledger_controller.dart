@@ -71,6 +71,7 @@ class LedgerController extends ChangeNotifier {
   int _yearGoalCents = 0;
   String _savingsSlogan = '';
   String _lastEntryMode = 'quick';
+  String _themeMode = 'system';
 
   DateTime get selectedMonth => _selectedMonth;
   EntryDirection? get filter => _filter;
@@ -96,6 +97,7 @@ class LedgerController extends ChangeNotifier {
   int get yearGoalCents => _yearGoalCents;
   String get savingsSlogan => _savingsSlogan;
   String get lastEntryMode => _lastEntryMode;
+  String get themeMode => _themeMode;
   bool get salaryEnabled => _salaryEnabled;
   int get salaryCents => _salaryCents;
 
@@ -170,6 +172,13 @@ class LedgerController extends ChangeNotifier {
     store.writeSetting('entry.lastMode', mode);
   }
 
+  void setThemeMode(String mode) {
+    if (mode != 'light' && mode != 'dark' && mode != 'system') return;
+    _themeMode = mode;
+    store.writeSetting('theme.mode', mode);
+    notifyListeners();
+  }
+
   void saveSalarySettings({required bool enabled, required int cents}) {
     final now = DateTime.now();
     final currentMonth = monthStart(now);
@@ -208,6 +217,7 @@ class LedgerController extends ChangeNotifier {
         int.tryParse(store.readSetting('savings.yearGoalCents') ?? '') ?? 0;
     _savingsSlogan = store.readSetting('savings.slogan') ?? '';
     _lastEntryMode = store.readSetting('entry.lastMode') ?? 'quick';
+    _themeMode = store.readSetting('theme.mode') ?? 'system';
   }
 
   void _ensureAutoSalary(DateTime now) {

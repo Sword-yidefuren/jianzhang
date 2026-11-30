@@ -90,6 +90,32 @@ class _SettingsPageState extends State<SettingsPage> {
         .showSnackBar(const SnackBar(content: Text('账本已清空')));
   }
 
+  Future<void> _chooseTheme() async {
+    final controller = widget.controller;
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('外观'),
+        children: [
+          for (final item in const [
+            ('system', '跟随系统'),
+            ('light', '浅色'),
+            ('dark', '深色'),
+          ])
+            ListTile(
+              title: Text(item.$2),
+              trailing: controller.themeMode == item.$1
+                  ? const Icon(Icons.check_rounded, size: 18)
+                  : null,
+              onTap: () => Navigator.of(context).pop(item.$1),
+            ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    controller.setThemeMode(selected);
+  }
+
   Future<void> _editSalary() async {
     final controller = widget.controller;
     final amount = TextEditingController(
@@ -135,7 +161,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 '开启后每月 1 号自动生成一笔“工资”收入；关闭后不再新增，已生成的收入不会删除。',
                 style: TextStyle(
                   fontSize: 11,
@@ -223,6 +249,17 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             children: [
               _SettingRow(
+                icon: Icons.dark_mode_outlined,
+                title: '外观',
+                subtitle: switch (controller.themeMode) {
+                  'dark' => '深色',
+                  'light' => '浅色',
+                  _ => '跟随系统',
+                },
+                onTap: _chooseTheme,
+              ),
+              const Divider(height: 1, indent: 66),
+              _SettingRow(
                 icon: Icons.account_balance_wallet_outlined,
                 title: '固定月收入',
                 subtitle: controller.salaryEnabled
@@ -293,12 +330,12 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: EdgeInsets.zero,
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
-            title: '简账 1.3.2',
+            title: '简账 1.4.0',
             subtitle: '本地优先，不上传、不联网',
           ),
         ),
         const SizedBox(height: 24),
-        const Center(
+        Center(
           child: Text(
             'JIANZHANG · MADE FOR ONE PERSON',
             style: TextStyle(
@@ -373,7 +410,7 @@ class _SettingRow extends StatelessWidget {
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       color: AppColors.muted,
                       height: 1.4,
@@ -386,7 +423,7 @@ class _SettingRow extends StatelessWidget {
             trailing ??
                 (onTap == null
                     ? const SizedBox.shrink()
-                    : const Icon(
+                    : Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
                         color: AppColors.faint,

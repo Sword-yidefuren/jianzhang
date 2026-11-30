@@ -98,7 +98,7 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Text(
                     controller.isCurrentMonth ? '本月概览' : '月度概览',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 1.4,
@@ -127,7 +127,7 @@ class _HomePageState extends State<HomePage> {
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: '搜商家、备注、分类、账户或日期',
-                  prefixIcon: const Icon(
+                  prefixIcon: Icon(
                     Icons.search_rounded,
                     size: 19,
                     color: AppColors.faint,
@@ -173,10 +173,7 @@ class _HomePageState extends State<HomePage> {
                   else
                     Text(
                       '${controller.monthEntries.length} 笔',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.faint,
-                      ),
+                      style: TextStyle(fontSize: 11, color: AppColors.faint),
                     ),
                 ],
               ),
@@ -191,7 +188,7 @@ class _HomePageState extends State<HomePage> {
                   message:
                       controller.search.isNotEmpty || controller.filter != null
                       ? '换个关键词，或清空筛选试试。'
-                      : '用下面的加号记一笔，或导入微信/支付宝账单。',
+                      : '点「记一笔」开始，或导入微信/支付宝账单。',
                   action: OutlinedButton.icon(
                     onPressed: _openImport,
                     icon: const Icon(Icons.file_download_outlined, size: 16),
@@ -237,7 +234,7 @@ class _SummaryCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
       decoration: BoxDecoration(
-        color: AppColors.ink,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(24),
         boxShadow: const [
           BoxShadow(
@@ -293,7 +290,7 @@ class _SummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            hasData ? _summaryHint(summary) : '从下面的加号开始，今天记一笔。',
+            hasData ? _summaryHint(summary) : '点「记一笔」，今天就能记下来。',
             style: const TextStyle(
               fontSize: 11.5,
               color: Color(0xFFAAA69B),
@@ -504,7 +501,7 @@ class _DayGroupCard extends StatelessWidget {
               children: [
                 Text(
                   dayLabel(group.date),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -513,10 +510,7 @@ class _DayGroupCard extends StatelessWidget {
                 const SizedBox(width: 7),
                 Text(
                   '${group.entries.length} 笔',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: AppColors.faint,
-                  ),
+                  style: TextStyle(fontSize: 10.5, color: AppColors.faint),
                 ),
                 const Spacer(),
                 Text(
@@ -607,16 +601,18 @@ class _FilterChip extends StatelessWidget {
         duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? AppColors.ink : AppColors.card,
+          color: selected ? AppColors.panel : AppColors.card,
           borderRadius: BorderRadius.circular(9),
-          border: Border.all(color: selected ? AppColors.ink : AppColors.line),
+          border: Border.all(
+            color: selected ? AppColors.panel : AppColors.line,
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? Colors.white : AppColors.muted,
+            color: selected ? AppColors.onPanel : AppColors.muted,
           ),
         ),
       ),

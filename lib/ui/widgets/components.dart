@@ -11,25 +11,25 @@ class SectionCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(22),
-    this.color = AppColors.card,
+    this.color,
     this.onTap,
-    this.borderColor = AppColors.line,
+    this.borderColor,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final Color color;
+  final Color? color;
   final VoidCallback? onTap;
-  final Color borderColor;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
     final content = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: color,
+        color: color ?? AppColors.card,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: borderColor ?? AppColors.line),
         boxShadow: const [
           BoxShadow(
             color: Color(0x0A201C14),
@@ -77,7 +77,7 @@ class PageHeader extends StatelessWidget {
             children: [
               Text(
                 kicker.toUpperCase(),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10.5,
                   letterSpacing: 2.2,
                   fontWeight: FontWeight.w600,
@@ -90,7 +90,7 @@ class PageHeader extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   subtitle!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     color: AppColors.muted,
                     height: 1.5,
@@ -261,10 +261,7 @@ class EntryTile extends StatelessWidget {
                       subtitleParts.join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.muted,
-                      ),
+                      style: TextStyle(fontSize: 11.5, color: AppColors.muted),
                     ),
                   ],
                 ],
@@ -286,10 +283,7 @@ class EntryTile extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   entry.category,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: AppColors.faint,
-                  ),
+                  style: TextStyle(fontSize: 10.5, color: AppColors.faint),
                 ),
               ],
             ),
@@ -331,23 +325,20 @@ class CategoryMark extends StatelessWidget {
 }
 
 class SoftTag extends StatelessWidget {
-  const SoftTag({
-    super.key,
-    required this.label,
-    this.color = AppColors.accent,
-    this.background = AppColors.accentSoft,
-  });
+  const SoftTag({super.key, required this.label, this.color, this.background});
 
   final String label;
-  final Color color;
-  final Color background;
+  final Color? color;
+  final Color? background;
 
   @override
   Widget build(BuildContext context) {
+    final fg = color ?? AppColors.accent;
+    final bg = background ?? AppColors.accentSoft;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: background,
+        color: bg,
         borderRadius: BorderRadius.circular(7),
       ),
       child: Text(
@@ -355,7 +346,7 @@ class SoftTag extends StatelessWidget {
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
-          color: color,
+          color: fg,
           height: 1.1,
         ),
       ),
@@ -399,7 +390,7 @@ class EmptyState extends StatelessWidget {
             const SizedBox(height: 14),
             Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
@@ -412,7 +403,7 @@ class EmptyState extends StatelessWidget {
                 child: Text(
                   message!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     color: AppColors.muted,
                     height: 1.55,

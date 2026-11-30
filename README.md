@@ -12,17 +12,20 @@
 - **存钱目标**：设置本月、全年存钱目标，存钱页显示结余、完成进度和差额；可以写一句自己的存钱口号（如「存够钱买手机」）。首页同步显示「已存多少、还差多少」。固定月收入可开启自动计入，也可以手动记。
 - **首页即账本**：本月概览、筛选、搜索和账目列表都在首页，不再单独设明细页；搜索支持商家、备注、分类、账户和日期（如 `11月3日`、`昨天`），统计页支持按月、按年查看。
 - **本地优先**：SQLite 单文件账本，无账号、无云同步、无埋点；导入的原始文件只在内存解析，不保留副本。
+- **深浅外观**：设置页可选浅色、深色或跟随系统；两套主题都保留收入绿/支出赤陶和分类颜色。
 - **响应式界面**：手机四个入口加中间加号，Windows 宽屏侧栏。
+
+![深色模式](docs/images/windows-dark.png)
 
 ## 运行
 
 ### Android
 
-下载 [简账-1.3.2.apk](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.3.2/jianzhang-1.3.2.apk)。当前是 debug 签名，适合自用和测试，不上架应用商店。
+下载 [简账-1.4.0.apk](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.4.0/jianzhang-1.4.0.apk)。当前是 debug 签名，适合自用和测试，不上架应用商店。
 
 ### Windows
 
-下载 [简账-1.3.2-windows.zip](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.3.2/jianzhang-1.3.2-windows.zip)，解压后运行 `jianzhang.exe`。整个目录一起使用，不要只拿 exe。
+下载 [简账-1.4.0-windows.zip](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.4.0/jianzhang-1.4.0-windows.zip)，解压后运行 `jianzhang.exe`。整个目录一起使用，不要只拿 exe。
 
 Windows 首次启动会在 `%APPDATA%\Sword\简账\jianzhang.sqlite` 建账本。如果该目录不可写，会自动退到 exe 同级的 `jianzhang-data\jianzhang.sqlite`。
 
@@ -49,6 +52,12 @@ Windows 首次启动会在 `%APPDATA%\Sword\简账\jianzhang.sqlite` 建账本�
 - 加号面板里的麦克风，按住说话、松开结束；面板顶部可以在「简单记」和「详细记」之间切换，并记住上次选择。
 - 默认只使用本机语音识别；手机没有中文离线语音包时会提示改用系统识别（会联网），也可以继续打字。
 - 只有语音功能可能联网，其他记账、导入、统计、存钱功能都可以离线使用；说话内容不会进入账本，只有最终文字会参与解析。
+
+## 外观
+
+- 设置 → 外观：浅色 / 深色 / 跟随系统。
+- 选择会保存在本地，下次启动继续使用；跟随系统时响应系统深浅色变化。
+- 深色不是简单反色：背景、卡片、输入框、图表、状态栏都单独配色。
 
 ## 数据
 

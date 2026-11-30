@@ -215,14 +215,14 @@ class _QuickEntryState extends State<QuickEntry> {
                   color: AppColors.accentSoft,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.auto_awesome_rounded,
                   size: 16,
                   color: AppColors.accent,
                 ),
               ),
               const SizedBox(width: 10),
-              const Text(
+              Text(
                 '一句话记账',
                 style: TextStyle(
                   fontSize: 14,
@@ -233,7 +233,7 @@ class _QuickEntryState extends State<QuickEntry> {
               const Spacer(),
               Text(
                 _textController.text.isEmpty ? '试试直接说' : '回车保存',
-                style: const TextStyle(fontSize: 10.5, color: AppColors.faint),
+                style: TextStyle(fontSize: 10.5, color: AppColors.faint),
               ),
             ],
           ),
@@ -246,7 +246,7 @@ class _QuickEntryState extends State<QuickEntry> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8F5EE),
+                color: AppColors.input,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
                   color: _focusNode.hasFocus
@@ -262,12 +262,12 @@ class _QuickEntryState extends State<QuickEntry> {
                       focusNode: _focusNode,
                       autofocus: widget.autofocus,
                       textInputAction: TextInputAction.done,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w500,
                         color: AppColors.ink,
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: '例如：午饭 25 微信',
                         hintStyle: TextStyle(
                           fontSize: 14,
@@ -331,7 +331,7 @@ class _QuickEntryState extends State<QuickEntry> {
                       style: IconButton.styleFrom(
                         backgroundColor: _textController.text.trim().isEmpty
                             ? AppColors.paperDeep
-                            : AppColors.ink,
+                            : AppColors.panel,
                         foregroundColor: _textController.text.trim().isEmpty
                             ? AppColors.faint
                             : Colors.white,
@@ -378,14 +378,14 @@ class _QuickEntryState extends State<QuickEntry> {
                   Expanded(
                     child: Text(
                       _voiceStarting ? '正在准备麦克风…' : '正在听…松开结束',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.expense,
                       ),
                     ),
                   ),
-                  const Text(
+                  Text(
                     '仅本机',
                     style: TextStyle(fontSize: 9.5, color: AppColors.expense),
                   ),
@@ -393,7 +393,7 @@ class _QuickEntryState extends State<QuickEntry> {
               ),
             )
           else
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(
                 '长按麦克风或输入框说话，仅本机识别',
@@ -410,13 +410,13 @@ class _QuickEntryState extends State<QuickEntry> {
           const SizedBox(height: 10),
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.lock_outline_rounded,
                 size: 12,
                 color: AppColors.faint,
               ),
               const SizedBox(width: 5),
-              const Expanded(
+              Expanded(
                 child: Text(
                   '只在这台设备解析，不联网',
                   style: TextStyle(fontSize: 10.5, color: AppColors.faint),
@@ -482,7 +482,7 @@ class _Preview extends StatelessWidget {
                 '${parsed.category}  ·  ${parsed.account}  ·  ${dayLabel(parsed.occurredAt)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
             ),
             const Spacer(),
@@ -528,10 +528,7 @@ class _Examples extends StatelessWidget {
                 ),
                 child: Text(
                   example,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: AppColors.muted,
-                  ),
+                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
                 ),
               ),
             ),
