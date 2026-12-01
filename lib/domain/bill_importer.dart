@@ -10,12 +10,24 @@ import '../data/ledger_entry.dart';
 import 'categories.dart';
 import 'xlsx_sheet.dart';
 
-enum BillSource { wechat, alipay }
+enum BillSource { wechat, alipay, own }
 
 extension BillSourceX on BillSource {
-  String get id => this == BillSource.wechat ? 'wechat' : 'alipay';
-  String get label => this == BillSource.wechat ? '微信支付' : '支付宝';
-  String get account => this == BillSource.wechat ? '微信' : '支付宝';
+  String get id => switch (this) {
+    BillSource.wechat => 'wechat',
+    BillSource.alipay => 'alipay',
+    BillSource.own => 'jz-export',
+  };
+  String get label => switch (this) {
+    BillSource.wechat => '微信支付',
+    BillSource.alipay => '支付宝',
+    BillSource.own => '简账导出',
+  };
+  String get account => switch (this) {
+    BillSource.wechat => '微信',
+    BillSource.alipay => '支付宝',
+    BillSource.own => '',
+  };
 }
 
 class BillImportException implements Exception {
@@ -86,6 +98,15 @@ class BillImporter {
       headerRow = found;
     } else {
       final text = _decode(bytes);
+      final ownHeader = _findOwnHeader(text);
+      if (ownHeader != null) {
+        return _parseOwnExport(
+          text,
+          ownHeader.lineIndex,
+          fileName: fileName,
+          now: now,
+        );
+      }
       source = _detectSource(text, fileName: fileName);
       final header = _findHeader(text);
       if (header == null) {
@@ -179,6 +200,126 @@ class BillImporter {
       totalRows: totalRows,
       skippedRows: skippedRows,
     );
+  }
+
+  static _HeaderLocation? _findOwnHeader(String text) {
+    final lines = text.split(RegExp(r'\r?\n'));
+    for (var i = 0; i < lines.length; i++) {
+      final normalized = _normalizeHeader(lines[i]);
+      if (normalized.contains('日期') &&
+          normalized.contains('类型') &&
+          normalized.contains('分类') &&
+          normalized.contains('金额') &&
+          normalized.contains('账户') &&
+          normalized.contains('来源')) {
+        return _HeaderLocation(i);
+      }
+    }
+    return null;
+  }
+
+  static BillParseResult _parseOwnExport(
+    String text,
+    int headerLine, {
+    required String fileName,
+    DateTime? now,
+  }) {
+    final lines = text.split(RegExp(r'\r?\n'));
+    final section = lines.sublist(headerLine).join('\n');
+    final rows =
+        Csv(fieldDelimiter: ',', autoDetect: false, skipEmptyLines: true)
+            .decode(section)
+            .map((row) => row.map((cell) => cell.toString()).toList())
+            .toList();
+    if (rows.length < 2) {
+      throw const BillImportException('文件里没有可读取的账目');
+    }
+    final headers = rows.first.map(_normalizeHeader).toList();
+    final dateIndex = _findColumn(headers, ['日期']);
+    final typeIndex = _findColumn(headers, ['类型']);
+    final amountIndex = _findColumn(headers, ['金额(元)', '金额']);
+    if (dateIndex < 0 || typeIndex < 0 || amountIndex < 0) {
+      throw const BillImportException('简账导出文件缺少日期、类型或金额列');
+    }
+    final categoryIndex = _findColumn(headers, ['分类']);
+    final accountIndex = _findColumn(headers, ['账户']);
+    final merchantIndex = _findColumn(headers, ['商家']);
+    final noteIndex = _findColumn(headers, ['备注']);
+    final sourceIndex = _findColumn(headers, ['来源']);
+    final externalIndex = _findColumn(headers, ['交易单号']);
+
+    final timestamp = now ?? DateTime.now();
+    final entries = <LedgerEntry>[];
+    var totalRows = 0;
+    var skippedRows = 0;
+    for (final row in rows.skip(1)) {
+      String cell(int index) =>
+          index >= 0 && index < row.length ? row[index].trim() : '';
+      final occurredAt = _parseOccurredAt(cell(dateIndex));
+      if (occurredAt == null) continue;
+      totalRows++;
+      final direction = _parseDirection(cell(typeIndex));
+      final amount = Money.tryParseToCents(cell(amountIndex));
+      if (direction == null || amount == null || amount <= 0) {
+        skippedRows++;
+        continue;
+      }
+      final merchant = cell(merchantIndex);
+      final note = cell(noteIndex);
+      final categoryRaw = cell(categoryIndex);
+      final category = _isCategory(categoryRaw, direction)
+          ? categoryRaw
+          : classifyCategory('$merchant $note', direction).name;
+      final source = _ownSource(cell(sourceIndex));
+      final sourceId = source == BillSource.own ? 'manual' : source.id;
+      final externalRaw = cell(externalIndex);
+      final externalId = externalRaw.isNotEmpty
+          ? externalRaw
+          : 'jz:$sourceId:${occurredAt.toIso8601String()}:'
+                '$amount:$merchant:$note';
+      entries.add(
+        LedgerEntry(
+          occurredAt: occurredAt,
+          direction: direction,
+          amountCents: amount,
+          category: category,
+          account: cell(accountIndex).isEmpty ? '其他' : cell(accountIndex),
+          merchant: merchant,
+          note: note,
+          source: sourceId,
+          externalId: externalId,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        ),
+      );
+    }
+    return BillParseResult(
+      fileName: fileName,
+      source: BillSource.own,
+      entries: entries,
+      totalRows: totalRows,
+      skippedRows: skippedRows,
+    );
+  }
+
+  static bool _isCategory(String name, EntryDirection direction) {
+    return allCategories.any(
+      (category) => category.name == name && category.direction == direction,
+    );
+  }
+
+  static BillSource _ownSource(String label) {
+    if (label.contains('微信')) return BillSource.wechat;
+    if (label.contains('支付宝')) return BillSource.alipay;
+    return BillSource.own;
+  }
+
+  static int _findColumn(List<String> headers, List<String> names) {
+    for (final name in names) {
+      final index = headers.indexOf(name);
+      if (index >= 0) return index;
+    }
+    return -1;
   }
 
   static String _decode(Uint8List bytes) {

@@ -13,7 +13,7 @@ void main() {
 
     final controller = LedgerController(
       LedgerStore.inMemory(),
-      now: DateTime(2026, 11, 4),
+      now: DateTime.now(),
     );
     await tester.pumpWidget(JianzhangApp(controller: controller));
     await tester.pumpAndSettle();

@@ -10,7 +10,8 @@ import 'package:jianzhang/ui/widgets/quick_entry.dart';
 
 LedgerController _controller({bool withData = true}) {
   final store = LedgerStore.inMemory();
-  final now = DateTime(2026, 11, 5, 12);
+  final today = DateTime.now();
+  final now = DateTime(today.year, today.month, 5, 12);
   if (withData) {
     final items = [
       ('餐饮', 3250, EntryDirection.expense, '微信', '老乡鸡', '午饭'),

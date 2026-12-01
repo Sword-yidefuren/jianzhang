@@ -31,7 +31,7 @@ class _ImportPageState extends State<ImportPage> {
     });
     try {
       final files = await FilePicker.pickFiles(
-        dialogTitle: '选择微信 / 支付宝账单',
+        dialogTitle: '选择账单文件',
         type: FileType.custom,
         allowedExtensions: const ['csv', 'txt', 'xlsx'],
       );
@@ -142,7 +142,8 @@ class _ImportPageState extends State<ImportPage> {
               const PageHeader(
                 kicker: 'Import',
                 title: '把账单搬进来',
-                subtitle: '支持微信支付、支付宝导出的 CSV / Excel（.xlsx）；自动分类，并按交易单号去重。',
+                subtitle:
+                    '支持微信/支付宝导出的 CSV / Excel，以及简账自己导出的 CSV；自动分类，并按交易单号去重。',
               ),
               const SizedBox(height: 20),
               const _HowToCard(),
@@ -454,12 +455,16 @@ class _FileResultCard extends StatelessWidget {
             children: [
               SoftTag(
                 label: result.source.label,
-                color: result.source == BillSource.wechat
-                    ? AppColors.income
-                    : const Color(0xFF3B6F9E),
-                background: result.source == BillSource.wechat
-                    ? AppColors.incomeSoft
-                    : const Color(0xFFE1EAF2),
+                color: switch (result.source) {
+                  BillSource.wechat => AppColors.income,
+                  BillSource.alipay => const Color(0xFF3B6F9E),
+                  BillSource.own => AppColors.accent,
+                },
+                background: switch (result.source) {
+                  BillSource.wechat => AppColors.incomeSoft,
+                  BillSource.alipay => const Color(0xFFE1EAF2),
+                  BillSource.own => AppColors.accentSoft,
+                },
               ),
               const SizedBox(width: 8),
               Expanded(

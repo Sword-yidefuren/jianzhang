@@ -41,6 +41,12 @@ const alipayNewCsv = '''
 2026-11-02 09:00:00,转账红包,李琳琳,李琳琳189******83,转账,收入,130.00,账户余额,交易成功,2026110200561266000048180000SAAS34486561202611051821096731,202611020056,/
 ''';
 
+const ownExportCsv = '''
+日期,类型,分类,金额(元),账户,商家,备注,来源,交易单号
+2026-12-01 10:00:00,支出,AI使用,10.00,微信,DeepSeek,API充值,微信导入,4500000000000000001
+2026-12-01 11:00:00,收入,工资,12000.00,银行卡,公司,,手动,
+''';
+
 void main() {
   test('微信账单：定位表头、跳过不计收支、按关键词分类', () {
     final result = BillImporter.parseBytes(
@@ -79,6 +85,22 @@ void main() {
     expect(result.source, BillSource.alipay);
     expect(result.importableCount, 2);
     expect(result.entries.first.merchant, '淘宝商家');
+  });
+
+  test('简账自己导出的 CSV 可以重新导入', () {
+    final result = BillImporter.parseBytes(
+      Uint8List.fromList(utf8.encode(ownExportCsv)),
+      fileName: '简账-2026-12-01.csv',
+    );
+    expect(result.source, BillSource.own);
+    expect(result.importableCount, 2);
+    expect(result.entries.first.category, 'AI使用');
+    expect(result.entries.first.account, '微信');
+    expect(result.entries.first.source, 'wechat');
+    expect(result.entries.first.externalId, '4500000000000000001');
+    expect(result.entries[1].account, '银行卡');
+    expect(result.entries[1].source, 'manual');
+    expect(result.entries[1].externalId, isNotEmpty);
   });
 
   test('支付宝新版 CSV：交易订单号、交易分类和金额列', () {

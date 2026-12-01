@@ -8,6 +8,7 @@
 
 - **一句话记账**：点底部中间的加号，直接输入「午饭 25 微信」「昨天打车 18.5 支付宝」「工资 12000」，自动解析金额、收支方向、分类、账户和日期；也可以按住麦克风说话（默认仅本机，失败时可选择系统识别）。
 - **官方账单导入**：支持微信支付、支付宝导出的 CSV / Excel（.xlsx）；自动识别表头和编码，按交易单号去重，导入前可预览。
+- **自有备份可回导**：设置里导出的「简账 CSV」可以直接重新导入，保留日期、分类、账户、商家、备注和来源。
 - **AI 使用分类**：ChatGPT、Claude、DeepSeek、Gemini、API 充值等会自动归入「AI使用」。
 - **存钱目标**：设置本月、全年存钱目标，存钱页显示结余、完成进度和差额；可以写一句自己的存钱口号（如「存够钱买手机」）。首页同步显示「已存多少、还差多少」。固定月收入可开启自动计入，也可以手动记。
 - **首页即账本**：本月概览、筛选、搜索和账目列表都在首页，不再单独设明细页；搜索支持商家、备注、分类、账户和日期（如 `11月3日`、`昨天`），统计页支持按月、按年查看。
@@ -21,11 +22,11 @@
 
 ### Android
 
-下载 [简账-1.4.0.apk](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.4.0/jianzhang-1.4.0.apk)。当前是 debug 签名，适合自用和测试，不上架应用商店。
+下载 [简账-1.4.1.apk](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.4.1/jianzhang-1.4.1.apk)。当前是 debug 签名，适合自用和测试，不上架应用商店。
 
 ### Windows
 
-下载 [简账-1.4.0-windows.zip](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.4.0/jianzhang-1.4.0-windows.zip)，解压后运行 `jianzhang.exe`。整个目录一起使用，不要只拿 exe。
+下载 [简账-1.4.1-windows.zip](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.4.1/jianzhang-1.4.1-windows.zip)，解压后运行 `jianzhang.exe`。整个目录一起使用，不要只拿 exe。
 
 Windows 首次启动会在 `%APPDATA%\Sword\简账\jianzhang.sqlite` 建账本。如果该目录不可写，会自动退到 exe 同级的 `jianzhang-data\jianzhang.sqlite`。
 
@@ -36,6 +37,8 @@ Windows 首次启动会在 `%APPDATA%\Sword\简账\jianzhang.sqlite` 建账本�
 3. 得到 CSV 或 .xlsx 后，在「设置 → 导入微信 / 支付宝账单」选择文件，确认预览，再导入。
 
 不要直接把微信的加密 ZIP 拖进来；App 只接收解压后的 CSV、TXT 或 .xlsx。旧版二进制 `.xls` 不支持，请在 Excel/WPS 里另存为 `.xlsx` 或 CSV。
+
+简账自己在设置里导出的 CSV 也可以直接选入导入页，用于换机或恢复。
 
 ![Excel 账单导入预览](docs/images/android-xlsx.png)
 

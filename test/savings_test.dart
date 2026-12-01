@@ -6,7 +6,13 @@ import 'package:jianzhang/state/ledger_controller.dart';
 void main() {
   test('固定月收入自动生成，重复开启不重复入账', () {
     final store = LedgerStore.inMemory();
-    final controller = LedgerController(store, now: DateTime(2026, 11, 5, 12));
+    final now = DateTime.now();
+    final currentKey =
+        'auto-salary:${now.year}-${now.month.toString().padLeft(2, '0')}';
+    final next = DateTime(now.year, now.month + 1, 5, 12);
+    final nextKey =
+        'auto-salary:${next.year}-${next.month.toString().padLeft(2, '0')}';
+    final controller = LedgerController(store, now: now);
 
     expect(controller.salaryEnabled, isFalse);
     controller.saveSalarySettings(enabled: true, cents: 1200000);
@@ -14,14 +20,11 @@ void main() {
     expect(controller.salaryCents, 1200000);
     expect(controller.summary.incomeCents, 1200000);
 
-    final november = store.entryByExternal(
-      'auto_salary',
-      'auto-salary:2026-11',
-    );
-    expect(november, isNotNull);
-    expect(november!.amountCents, 1200000);
-    expect(november.direction, EntryDirection.income);
-    expect(november.category, '工资');
+    final current = store.entryByExternal('auto_salary', currentKey);
+    expect(current, isNotNull);
+    expect(current!.amountCents, 1200000);
+    expect(current.direction, EntryDirection.income);
+    expect(current.category, '工资');
 
     controller.saveSalarySettings(enabled: true, cents: 1200000);
     expect(
@@ -29,12 +32,9 @@ void main() {
       1,
     );
 
-    final december = LedgerController(store, now: DateTime(2026, 12, 5, 12));
+    final december = LedgerController(store, now: next);
     expect(december.summary.incomeCents, 1200000);
-    expect(
-      store.entryByExternal('auto_salary', 'auto-salary:2026-12'),
-      isNotNull,
-    );
+    expect(store.entryByExternal('auto_salary', nextKey), isNotNull);
     expect(
       store.allEntries().where((entry) => entry.source == 'auto_salary').length,
       2,
@@ -50,7 +50,7 @@ void main() {
 
   test('存钱目标与口号写入设置并在新控制器中恢复', () {
     final store = LedgerStore.inMemory();
-    final controller = LedgerController(store, now: DateTime(2026, 11, 5, 12));
+    final controller = LedgerController(store, now: DateTime.now());
     controller.setMonthGoal(500000);
     controller.setYearGoal(6000000);
     controller.setSavingsSlogan('存够钱买手机');
@@ -59,7 +59,7 @@ void main() {
     expect(controller.yearGoalCents, 6000000);
     expect(controller.savingsSlogan, '存够钱买手机');
 
-    final restored = LedgerController(store, now: DateTime(2026, 11, 5, 12));
+    final restored = LedgerController(store, now: DateTime.now());
     expect(restored.monthGoalCents, 500000);
     expect(restored.yearGoalCents, 6000000);
     expect(restored.savingsSlogan, '存够钱买手机');
