@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../state/ledger_controller.dart';
 import '../theme.dart';
 import '../widgets/quick_entry.dart';
-import 'entry_sheet.dart';
+import 'detailed_entry_flow.dart';
 
 Future<void> showQuickRecordSheet(
   BuildContext context,
@@ -128,9 +128,8 @@ class _QuickRecordSheetState extends State<_QuickRecordSheet> {
                         onSaved: () => Navigator.of(context).pop(),
                       ),
                     )
-                  : EntryForm(
+                  : DetailedEntryFlow(
                       controller: widget.controller,
-                      embedded: true,
                       onSaved: () => Navigator.of(context).pop(),
                     ),
             ),

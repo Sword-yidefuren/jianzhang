@@ -166,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('详细记'));
     await tester.pumpAndSettle();
-    expect(find.text('记下 支出'), findsOneWidget);
+    expect(find.text('选择分类'), findsOneWidget);
     expect(controller.lastEntryMode, 'detailed');
     _expectNoLayoutError(tester);
 
@@ -174,10 +174,38 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-entry')));
     await tester.pumpAndSettle();
-    expect(find.text('记下 支出'), findsOneWidget);
+    expect(find.text('选择分类'), findsOneWidget);
     expect(find.text('详细记'), findsOneWidget);
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
+    _expectNoLayoutError(tester);
+  });
+
+  testWidgets('详细记按分类、金额、补充信息三步完成', (tester) async {
+    final controller = _controller(withData: false);
+    await _pumpApp(tester, controller, size: const Size(430, 900));
+
+    await tester.tap(find.byKey(const Key('add-entry')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('详细记'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮'));
+    await tester.pumpAndSettle();
+    expect(find.text('输入金额'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('key-1')));
+    await tester.tap(find.byKey(const ValueKey('key-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('补充信息'), findsOneWidget);
+    expect(find.text('¥12'), findsOneWidget);
+
+    await tester.tap(find.text('保存 支出'));
+    await tester.pumpAndSettle();
+    expect(controller.totalCount, 1);
+    expect(controller.recentEntries.first.amountCents, 1200);
+    expect(controller.recentEntries.first.category, '餐饮');
     _expectNoLayoutError(tester);
   });
 
