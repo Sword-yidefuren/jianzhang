@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jianzhang/data/ledger_entry.dart';
 import 'package:jianzhang/data/ledger_store.dart';
 import 'package:jianzhang/domain/categories.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 
 void main() {
   late LedgerStore store;
@@ -156,5 +160,58 @@ void main() {
     expect(totals.first.month, DateTime(2026, 6));
     expect(totals.last.month, DateTime(2026, 11));
     expect(totals.last.expenseCents, 2500);
+  });
+
+  test('v1 数据库升级到 v2：保留账目并创建设置表', () {
+    final dir = Directory.systemTemp.createTempSync('jianzhang-migrate-');
+    final path = p.join(dir.path, 'old.sqlite');
+    final raw = sqlite3.open(path);
+    raw.execute('''
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        occurred_at TEXT NOT NULL,
+        direction INTEGER NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        account TEXT NOT NULL,
+        merchant TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'manual',
+        external_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    ''');
+    raw.execute('PRAGMA user_version = 1;');
+    raw.execute(
+      'INSERT INTO entries (occurred_at, direction, amount_cents, category, '
+      "account, created_at, updated_at) VALUES "
+      "('2026-12-01T10:00:00.000', 0, 1200, '餐饮', '微信', "
+      "'2026-12-01T10:00:00.000', '2026-12-01T10:00:00.000');",
+    );
+    raw.close();
+
+    final migrated = LedgerStore.open(path);
+    try {
+      expect(migrated.totalCount(), 1);
+      migrated.writeSetting('theme.mode', 'dark');
+      expect(migrated.readSetting('theme.mode'), 'dark');
+    } finally {
+      migrated.close();
+    }
+
+    final check = sqlite3.open(path);
+    try {
+      expect(check.select('PRAGMA user_version;').first.columnAt(0), 2);
+      expect(
+        check.select(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='settings';",
+        ),
+        isNotEmpty,
+      );
+    } finally {
+      check.close();
+      dir.deleteSync(recursive: true);
+    }
   });
 }

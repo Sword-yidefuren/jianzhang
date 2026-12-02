@@ -37,6 +37,7 @@ class _QuickEntryState extends State<QuickEntry> {
   bool _voiceAvailable = false;
   bool _voiceStarting = false;
   bool _voiceListening = false;
+  bool _networkVoicePreferred = false;
 
   @override
   void initState() {
@@ -53,15 +54,22 @@ class _QuickEntryState extends State<QuickEntry> {
     super.dispose();
   }
 
-  Future<void> _startVoice({bool allowNetwork = false}) async {
+  Future<void> _startVoice({bool? allowNetwork}) async {
     if (_voiceStarting || _voiceListening) return;
+    final useNetwork = allowNetwork ?? _networkVoicePreferred;
+    FocusManager.instance.primaryFocus?.unfocus();
     HapticFeedback.mediumImpact();
     setState(() => _voiceStarting = true);
     try {
       if (!_voiceAvailable) {
         _voiceAvailable = await _speech.initialize(
           onError: (error) {
-            if (mounted) _showVoiceError(_voiceErrorMessage(error.errorMsg));
+            if (!mounted) return;
+            if (error.errorMsg.contains('network')) {
+              _offerNetworkVoice();
+            } else {
+              _showVoiceError(_voiceErrorMessage(error.errorMsg));
+            }
           },
           onStatus: (status) {
             if (!mounted) return;
@@ -87,7 +95,7 @@ class _QuickEntryState extends State<QuickEntry> {
           _onChanged(words);
         },
         listenOptions: SpeechListenOptions(
-          onDevice: !allowNetwork,
+          onDevice: !useNetwork,
           partialResults: true,
           localeId: 'zh_CN',
           listenMode: ListenMode.dictation,
@@ -97,7 +105,7 @@ class _QuickEntryState extends State<QuickEntry> {
       );
       if (mounted) setState(() => _voiceListening = started);
       if (!started) {
-        if (allowNetwork) {
+        if (useNetwork) {
           _showVoiceError('语音识别没能启动，继续打字吧');
         } else {
           _offerNetworkVoice();
@@ -120,7 +128,10 @@ class _QuickEntryState extends State<QuickEntry> {
         duration: const Duration(seconds: 6),
         action: SnackBarAction(
           label: '用系统识别',
-          onPressed: () => _startVoice(allowNetwork: true),
+          onPressed: () {
+            _networkVoicePreferred = true;
+            _startVoice(allowNetwork: true);
+          },
         ),
       ),
     );
@@ -239,10 +250,11 @@ class _QuickEntryState extends State<QuickEntry> {
           ),
           const SizedBox(height: 16),
           GestureDetector(
-            onLongPress: _textController.text.trim().isEmpty && !_voiceListening
+            onLongPress: !_voiceStarting && !_voiceListening
                 ? () => _startVoice()
                 : null,
             onLongPressEnd: _voiceListening ? (_) => _stopVoice() : null,
+            behavior: HitTestBehavior.opaque,
             child: Container(
               padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
               decoration: BoxDecoration(
@@ -258,9 +270,11 @@ class _QuickEntryState extends State<QuickEntry> {
                 children: [
                   Expanded(
                     child: TextField(
+                      key: const Key('quick-entry-input'),
                       controller: _textController,
                       focusNode: _focusNode,
                       autofocus: widget.autofocus,
+                      enableInteractiveSelection: false,
                       textInputAction: TextInputAction.done,
                       style: TextStyle(
                         fontSize: 16,
@@ -396,7 +410,7 @@ class _QuickEntryState extends State<QuickEntry> {
             Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(
-                '长按麦克风或输入框说话，仅本机识别',
+                '短按输入框打字，长按输入框或麦克风说话（仅本机）',
                 style: TextStyle(fontSize: 10.5, color: AppColors.faint),
               ),
             ),

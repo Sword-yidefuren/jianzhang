@@ -243,6 +243,59 @@ void main() {
     expect(result.entries[1].category, '工资');
     expect(result.entries[2].category, '交通');
   });
+
+  test('空文件和空表头明确报错', () {
+    expect(
+      () => BillImporter.parseBytes(Uint8List(0), fileName: 'empty.csv'),
+      throwsA(
+        isA<BillImportException>().having(
+          (error) => error.message,
+          'message',
+          contains('空的'),
+        ),
+      ),
+    );
+    expect(
+      () => BillImporter.parseBytes(
+        Uint8List.fromList(utf8.encode('日期,类型,分类,金额(元),账户,来源\n')),
+        fileName: '简账-空.csv',
+      ),
+      throwsA(
+        isA<BillImportException>().having(
+          (error) => error.message,
+          'message',
+          contains('没有可读取'),
+        ),
+      ),
+    );
+  });
+
+  test('自有导出坏金额跳过，好行保留', () {
+    const csv = '''
+日期,类型,分类,金额(元),账户,商家,备注,来源,交易单号
+2026-12-01 10:00:00,支出,餐饮,abc,微信,坏行,,手动,
+2026-12-01 11:00:00,支出,餐饮,12.00,微信,好行,,手动,
+''';
+    final result = BillImporter.parseBytes(
+      Uint8List.fromList(utf8.encode(csv)),
+      fileName: '简账-坏行.csv',
+    );
+    expect(result.importableCount, 1);
+    expect(result.skippedRows, 1);
+    expect(result.entries.single.merchant, '好行');
+  });
+
+  test('自有导出未知分类回退到关键词分类', () {
+    const csv = '''
+日期,类型,分类,金额(元),账户,商家,备注,来源,交易单号
+2026-12-01 10:00:00,支出,已删除的分类,12.00,微信,肯德基,早餐,手动,
+''';
+    final result = BillImporter.parseBytes(
+      Uint8List.fromList(utf8.encode(csv)),
+      fileName: '简账-旧分类.csv',
+    );
+    expect(result.entries.single.category, '餐饮');
+  });
 }
 
 const _wechatShared = [

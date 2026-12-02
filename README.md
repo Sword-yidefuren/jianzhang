@@ -23,11 +23,11 @@
 
 ### Android
 
-下载 [简账-1.5.0.apk](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.5.0/jianzhang-1.5.0.apk)。当前是 debug 签名，适合自用和测试，不上架应用商店。
+下载 [简账-1.5.1.apk](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.5.1/jianzhang-1.5.1.apk)。当前是 debug 签名，适合自用和测试，不上架应用商店。
 
 ### Windows
 
-下载 [简账-1.5.0-windows.zip](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.5.0/jianzhang-1.5.0-windows.zip)，解压后运行 `jianzhang.exe`。整个目录一起使用，不要只拿 exe。
+下载 [简账-1.5.1-windows.zip](https://github.com/Sword-yidefuren/jianzhang/releases/download/v1.5.1/jianzhang-1.5.1-windows.zip)，解压后运行 `jianzhang.exe`。整个目录一起使用，不要只拿 exe。
 
 Windows 首次启动会在 `%APPDATA%\Sword\简账\jianzhang.sqlite` 建账本。如果该目录不可写，会自动退到 exe 同级的 `jianzhang-data\jianzhang.sqlite`。
 
@@ -53,8 +53,9 @@ Windows 首次启动会在 `%APPDATA%\Sword\简账\jianzhang.sqlite` 建账本�
 
 ## 语音记账
 
-- 加号面板里的麦克风，按住说话、松开结束；面板顶部可以在「简单记」和「详细记」之间切换，并记住上次选择。
-- 默认只使用本机语音识别；手机没有中文离线语音包时会提示改用系统识别（会联网），也可以继续打字。
+- 短按输入框打开键盘，长按输入框或麦克风按住说话、松开结束；面板顶部可以在「简单记」和「详细记」之间切换，并记住上次选择。
+- 默认只使用本机语音识别；手机没有中文离线语音包时会提示改用系统识别（会联网），同意后本次会话优先走系统识别。
+- 启动语音时会立即收起键盘并显示「正在准备麦克风」，不会静默卡住。
 - 只有语音功能可能联网，其他记账、导入、统计、存钱功能都可以离线使用；说话内容不会进入账本，只有最终文字会参与解析。
 
 ## 详细记
@@ -80,11 +81,38 @@ Windows 首次启动会在 `%APPDATA%\Sword\简账\jianzhang.sqlite` 建账本�
 - Windows：`%APPDATA%\Sword\简账\jianzhang.sqlite`，或便携回退路径
 - 设置页可导出 CSV（带 BOM，Excel 直接打开），也可清空全部账目。
 
-## 边界
+## 架构
 
-- **不做实时同步**。微信/支付宝没有开放个人账单实时接口，当前只做官方导出文件（CSV / Excel）导入和手动一句话记账。
-- 不做无障碍点击、通知监听、后台抓取。
-- 分类是离线关键词规则，导入后可在首页列表里改分类或删除。
+```mermaid
+flowchart LR
+  UI[Flutter UI<br/>页面 / 组件 / 主题] --> Controller[LedgerController<br/>选中月份 / 设置]
+  Controller --> Store[LedgerStore<br/>SQLite 事务 / 去重]
+  Store --> DB[(jianzhang.sqlite<br/>entries + settings)]
+  File[微信/支付宝/简账 CSV/XLSX] --> Importer[BillImporter<br/>表头识别 / 编码 / 分类]
+  Importer --> Plan[导入预览 / 去重计划]
+  Plan --> Store
+  Voice[一句话输入<br/>键盘 / 语音] --> Parser[QuickParser<br/>金额 / 日期 / 分类]
+  Parser --> Controller
+```
+
+- 图层不依赖网络；只有语音兜底需要联网。
+- 导入先解析成内存列表，预览确认后才写库；写入使用事务。
+
+## 隐私边界
+
+- 账目、设置只存在本机 SQLite；没有账号、云同步、埋点或广告 SDK。
+- 导入的原始 CSV/Excel 只在内存解析，不保留副本。
+- 语音默认走设备离线识别；设备没有离线中文包时，只有用户主动点「用系统识别」才会联网。
+- 剪贴板、通知、无障碍服务都不读取。
+
+## 已知限制
+
+- `.xls` 旧格式不支持，需要另存为 `.xlsx` 或 CSV。
+- 没有加密数据库；设备被解锁后，有 root/调试权限的人可以读到 SQLite。
+- 分类是关键词规则，不是模型；导入后仍建议抽查。
+- 去重依赖来源 + 交易单号；原始账单没有单号时只能按内容生成稳定 ID。
+- 语音识别质量取决于系统/离线语音包，App 不保存音频。
+- Windows 构建路径必须是纯 ASCII。
 
 ## 开发
 
@@ -94,6 +122,8 @@ flutter test
 dart analyze --fatal-infos
 flutter run
 ```
+
+CI 在 `.github/workflows/ci.yml`，每次 push 和 PR 跑 `dart analyze --fatal-infos` + `flutter test`；不跑 Windows/Android 打包。
 
 构建：
 

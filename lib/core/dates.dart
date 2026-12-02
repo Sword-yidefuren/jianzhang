@@ -48,16 +48,30 @@ DateTime? parseBillDate(String raw) {
   final text = raw.trim();
   if (text.isEmpty) return null;
   final normalized = text.replaceAll('/', '-');
+  final datePrefix = RegExp(r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T]|$)')
+      .firstMatch(normalized);
+  if (datePrefix != null &&
+      !_validDay(
+        int.parse(datePrefix.group(1)!),
+        int.parse(datePrefix.group(2)!),
+        int.parse(datePrefix.group(3)!),
+      )) {
+    return null;
+  }
   final parsed = DateTime.tryParse(normalized);
   if (parsed != null) return parsed;
   final match = RegExp(
     r'^(\d{4})年(\d{1,2})月(\d{1,2})日(?:\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$',
   ).firstMatch(text);
   if (match == null) return null;
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  if (!_validDay(year, month, day)) return null;
   return DateTime(
-    int.parse(match.group(1)!),
-    int.parse(match.group(2)!),
-    int.parse(match.group(3)!),
+    year,
+    month,
+    day,
     int.tryParse(match.group(4) ?? '') ?? 0,
     int.tryParse(match.group(5) ?? '') ?? 0,
     int.tryParse(match.group(6) ?? '') ?? 0,
