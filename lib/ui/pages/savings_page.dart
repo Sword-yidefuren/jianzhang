@@ -18,11 +18,7 @@ class SavingsPage extends StatelessWidget {
     final yearNet = controller.currentYearNetCents;
     return PageScrollBody(
       children: [
-        const PageHeader(
-          kicker: 'Savings',
-          title: '存钱',
-          subtitle: '把每个月的结余，变成看得见的目标。',
-        ),
+        const PageHeader(title: '存钱'),
         const SizedBox(height: 24),
         _SloganCard(
           slogan: controller.savingsSlogan,
@@ -66,7 +62,7 @@ class SavingsPage extends StatelessWidget {
                             controller.yearGoalCents == 0
                         ? '还没有设置'
                         : '点数字修改',
-                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
+                    style: TextStyle(fontSize: 12, color: AppColors.faint),
                   ),
                 ],
               ),
@@ -88,7 +84,7 @@ class SavingsPage extends StatelessWidget {
               Text(
                 '存钱数字就是首页的结余，不会另外复制一笔账。',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 12,
                   height: 1.55,
                   color: AppColors.faint,
                 ),
@@ -105,14 +101,14 @@ class SavingsPage extends StatelessWidget {
     final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('给存钱一个理由'),
+        title: const Text('存钱备注'),
         content: TextField(
           controller: text,
           autofocus: true,
           maxLength: 40,
           textInputAction: TextInputAction.done,
           decoration: const InputDecoration(
-            labelText: '存钱口号',
+            labelText: '备注',
             hintText: '例如：存够钱买手机',
           ),
         ),
@@ -222,11 +218,11 @@ class _SloganCard extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                hasSlogan ? slogan : '给存钱一个理由，比如：存够钱买手机',
+                hasSlogan ? slogan : '添加存钱备注',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: hasSlogan ? 15 : 11.5,
+                  fontSize: hasSlogan ? 15 : 14,
                   fontWeight: hasSlogan ? FontWeight.w600 : FontWeight.w500,
                   height: 1.45,
                   color: hasSlogan ? AppColors.ink : AppColors.muted,
@@ -286,7 +282,7 @@ class _SavingsHero extends StatelessWidget {
       padding: EdgeInsets.all(compact ? 20 : 24),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.line),
       ),
       child: Column(
@@ -309,8 +305,8 @@ class _SavingsHero extends StatelessWidget {
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.muted,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 30),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
                 ),
                 child: Text(hasGoal ? '修改目标' : '设置目标'),
               ),
@@ -323,21 +319,18 @@ class _SavingsHero extends StatelessWidget {
             child: Text(
               Money.format(amountCents),
               style: AppTheme.numeric(
-                size: compact ? 38 : 52,
+                size: compact ? 38 : 44,
                 color: color,
                 letterSpacing: -1.8,
               ),
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            caption,
-            style: TextStyle(fontSize: 10.5, color: AppColors.faint),
-          ),
+          Text(caption, style: TextStyle(fontSize: 12, color: AppColors.faint)),
           if (hasGoal) ...[
             const SizedBox(height: 18),
             ClipRRect(
-              borderRadius: BorderRadius.circular(99),
+              borderRadius: BorderRadius.circular(16),
               child: LinearProgressIndicator(
                 minHeight: 7,
                 value: progress,
@@ -359,7 +352,7 @@ class _SavingsHero extends StatelessWidget {
           ] else ...[
             const SizedBox(height: 12),
             Text(
-              '设一个目标，存钱才有方向。',
+              '未设置目标',
               style: TextStyle(fontSize: 11.5, color: AppColors.muted),
             ),
           ],
@@ -386,7 +379,7 @@ class _GoalRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
@@ -405,7 +398,7 @@ class _GoalRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
+                    style: TextStyle(fontSize: 12, color: AppColors.faint),
                   ),
                 ],
               ),

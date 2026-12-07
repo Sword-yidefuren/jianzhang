@@ -144,6 +144,16 @@ void main() {
       expect(QuickParser.parse('今天心情不错', now: now), isNull);
     });
 
+    test('口语金额和账户可解析，不把多个金额静默合并', () {
+      expect(parse('午饭二十五块五微信付的').amountCents, 2550);
+      expect(parse('昨天打车十八块五支付宝').amountCents, 1850);
+      expect(parse('午饭一百零八元微信').amountCents, 10800);
+      expect(parse('午饭三块六毛').amountCents, 360);
+      expect(parse('收到退款两百元').direction, EntryDirection.income);
+      expect(parse('DeepSeek API充值10元').category, 'AI使用');
+      expect(QuickParser.parse('午饭25元打车18元', now: now), isNull);
+    });
+
     test('全角数字', () {
       final entry = parse('午饭 ２５');
       expect(entry.amountCents, 2500);

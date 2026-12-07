@@ -45,95 +45,109 @@ class _QuickRecordSheetState extends State<_QuickRecordSheet> {
   @override
   Widget build(BuildContext context) {
     final insets = MediaQuery.viewInsetsOf(context).bottom;
-    final height = (MediaQuery.sizeOf(context).height * 0.9 - insets).clamp(
-      340.0,
-      900.0,
+    final media = MediaQuery.of(context);
+    final available = (media.size.height - media.padding.top - insets).clamp(
+      0.0,
+      double.infinity,
     );
+    final preferred = _mode == 'quick' ? 660.0 : 610.0;
+    final height = preferred.clamp(
+      0.0,
+      insets > 0 ? available : available * 0.85,
+    );
+    final compact = height < 400;
     return Padding(
       padding: EdgeInsets.only(bottom: insets),
-      child: Container(
+      child: SizedBox(
         height: height,
-        decoration: BoxDecoration(
+        child: Material(
           color: AppColors.paper,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.lineStrong,
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 10, 8),
-              child: Row(
-                children: [
-                  Text(
-                    '记一笔',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          child: Column(
+            children: [
+              if (!compact) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.lineStrong,
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    tooltip: '关闭',
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: AppColors.paperDeep,
-                  borderRadius: BorderRadius.circular(11),
+                ),
+              ],
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  compact ? 0 : 12,
+                  10,
+                  compact ? 0 : 8,
                 ),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: _ModeTab(
-                        label: '简单记',
-                        selected: _mode == 'quick',
-                        onTap: () => _setMode('quick'),
+                    Text(
+                      '记一笔',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
                       ),
                     ),
-                    Expanded(
-                      child: _ModeTab(
-                        label: '详细记',
-                        selected: _mode == 'detailed',
-                        onTap: () => _setMode('detailed'),
-                      ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      tooltip: '关闭',
                     ),
                   ],
                 ),
               ),
-            ),
-            Expanded(
-              child: _mode == 'quick'
-                  ? SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
-                      child: QuickEntry(
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, compact ? 0 : 10),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: AppColors.paperDeep,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ModeTab(
+                          label: '一句话',
+                          selected: _mode == 'quick',
+                          onTap: () => _setMode('quick'),
+                        ),
+                      ),
+                      Expanded(
+                        child: _ModeTab(
+                          label: '详细记',
+                          selected: _mode == 'detailed',
+                          onTap: () => _setMode('detailed'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _mode == 'quick'
+                    ? SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
+                        child: QuickEntry(
+                          controller: widget.controller,
+                          autofocus: false,
+                          showDetailedAction: false,
+                          onSaved: () => Navigator.of(context).pop(),
+                        ),
+                      )
+                    : DetailedEntryFlow(
                         controller: widget.controller,
-                        autofocus: true,
-                        showDetailedAction: false,
                         onSaved: () => Navigator.of(context).pop(),
                       ),
-                    )
-                  : DetailedEntryFlow(
-                      controller: widget.controller,
-                      onSaved: () => Navigator.of(context).pop(),
-                    ),
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -158,25 +172,18 @@ class _ModeTab extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        constraints: const BoxConstraints(minHeight: 48),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: selected ? AppColors.card : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          boxShadow: selected
-              ? const [
-                  BoxShadow(
-                    color: Color(0x0D201C14),
-                    blurRadius: 6,
-                    offset: Offset(0, 2),
-                  ),
-                ]
-              : null,
         ),
         child: Text(
           label,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 14,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             color: selected ? AppColors.ink : AppColors.muted,
           ),

@@ -6,65 +6,65 @@ class AppColors {
   static Brightness _brightness = Brightness.light;
   static bool get isDark => _brightness == Brightness.dark;
 
-  static Color paper = const Color(0xFFF4F1EA);
-  static Color paperDeep = const Color(0xFFECE7DD);
-  static Color card = const Color(0xFFFFFCF6);
-  static Color ink = const Color(0xFF232320);
-  static Color muted = const Color(0xFF7E7A70);
-  static Color faint = const Color(0xFFA9A499);
-  static Color line = const Color(0xFFE3DDD1);
-  static Color lineStrong = const Color(0xFFD3CCBE);
-  static Color expense = const Color(0xFFC05135);
-  static Color expenseSoft = const Color(0xFFF2E0DA);
-  static Color income = const Color(0xFF3E7864);
-  static Color incomeSoft = const Color(0xFFDDEAE4);
-  static Color accent = const Color(0xFF25473F);
-  static Color accentSoft = const Color(0xFFE2E9E4);
-  static Color gold = const Color(0xFFB08B52);
-  static Color panel = const Color(0xFF232320);
-  static Color onPanel = const Color(0xFFF7F2E7);
-  static Color input = const Color(0xFFF8F5EE);
+  static Color paper = const Color(0xFFF4F3EE);
+  static Color paperDeep = const Color(0xFFEAECE5);
+  static Color card = const Color(0xFFF9F9F5);
+  static Color ink = const Color(0xFF202520);
+  static Color muted = const Color(0xFF62685F);
+  static Color faint = const Color(0xFF6E756B);
+  static Color line = const Color(0xFFDCE0D7);
+  static Color lineStrong = const Color(0xFF899184);
+  static Color expense = const Color(0xFFA33B39);
+  static Color expenseSoft = const Color(0xFFF0E0DC);
+  static Color income = const Color(0xFF28614F);
+  static Color incomeSoft = const Color(0xFFE0EAE2);
+  static Color accent = const Color(0xFF28614F);
+  static Color accentSoft = const Color(0xFFE0EAE2);
+  static Color gold = const Color(0xFF28614F);
+  static Color panel = const Color(0xFF28614F);
+  static Color onPanel = const Color(0xFFF4F3EE);
+  static Color input = const Color(0xFFF4F3EE);
 
   static void apply(Brightness brightness) {
     _brightness = brightness;
     if (brightness == Brightness.dark) {
-      paper = const Color(0xFF121210);
-      paperDeep = const Color(0xFF1B1A17);
-      card = const Color(0xFF201E1A);
-      ink = const Color(0xFFF4F1EA);
-      muted = const Color(0xFFB6B0A4);
-      faint = const Color(0xFF89847A);
-      line = const Color(0xFF35312B);
-      lineStrong = const Color(0xFF4B463D);
-      expense = const Color(0xFFE18A6B);
-      expenseSoft = const Color(0xFF3A2620);
-      income = const Color(0xFF8DB9A2);
-      incomeSoft = const Color(0xFF20342A);
-      accent = const Color(0xFFD9D3C4);
-      accentSoft = const Color(0xFF2E2A24);
-      gold = const Color(0xFFD0AE72);
-      panel = const Color(0xFF2A2722);
-      onPanel = const Color(0xFFF7F2E7);
-      input = const Color(0xFF26231E);
+      paper = const Color(0xFF18201C);
+      paperDeep = const Color(0xFF202923);
+      card = const Color(0xFF202923);
+      ink = const Color(0xFFF4F3EE);
+      muted = const Color(0xFFB2B9AF);
+      faint = const Color(0xFF9AA396);
+      line = const Color(0xFF354138);
+      lineStrong = const Color(0xFF74816F);
+      expense = const Color(0xFFE39B95);
+      expenseSoft = const Color(0xFF382927);
+      income = const Color(0xFF98C8AE);
+      incomeSoft = const Color(0xFF263C30);
+      accent = const Color(0xFF98C8AE);
+      accentSoft = const Color(0xFF263C30);
+      gold = const Color(0xFF98C8AE);
+      panel = const Color(0xFF98C8AE);
+      onPanel = const Color(0xFF18201C);
+      input = const Color(0xFF202923);
     } else {
-      paper = const Color(0xFFF4F1EA);
-      paperDeep = const Color(0xFFECE7DD);
-      card = const Color(0xFFFFFCF6);
-      ink = const Color(0xFF232320);
-      muted = const Color(0xFF7E7A70);
-      faint = const Color(0xFFA9A499);
-      line = const Color(0xFFE3DDD1);
-      lineStrong = const Color(0xFFD3CCBE);
-      expense = const Color(0xFFC05135);
-      expenseSoft = const Color(0xFFF2E0DA);
-      income = const Color(0xFF3E7864);
-      incomeSoft = const Color(0xFFDDEAE4);
-      accent = const Color(0xFF25473F);
-      accentSoft = const Color(0xFFE2E9E4);
-      gold = const Color(0xFFB08B52);
-      panel = const Color(0xFF232320);
-      onPanel = const Color(0xFFF7F2E7);
-      input = const Color(0xFFF8F5EE);
+      paper = const Color(0xFFF4F3EE);
+      paperDeep = const Color(0xFFEAECE5);
+      card = const Color(0xFFF9F9F5);
+      ink = const Color(0xFF202520);
+      muted = const Color(0xFF62685F);
+      faint = const Color(0xFF6E756B);
+      line = const Color(0xFFDCE0D7);
+      lineStrong = const Color(0xFF899184);
+      expense = const Color(0xFFA33B39);
+      expenseSoft = const Color(0xFFF0E0DC);
+      income = const Color(0xFF28614F);
+      incomeSoft = const Color(0xFFE0EAE2);
+      accent = const Color(0xFF28614F);
+      accentSoft = const Color(0xFFE0EAE2);
+      gold = const Color(0xFF28614F);
+      panel = const Color(0xFF28614F);
+      onPanel = const Color(0xFFF4F3EE);
+      input = const Color(0xFFF4F3EE);
     }
   }
 }
@@ -89,7 +89,9 @@ class AppTheme {
         surface: AppColors.card,
         onSurface: AppColors.ink,
         error: AppColors.expense,
-        onError: AppColors.onPanel,
+        onError: AppColors.isDark
+            ? const Color(0xFF202520)
+            : const Color(0xFFF4F3EE),
         outline: AppColors.lineStrong,
         outlineVariant: AppColors.line,
         surfaceContainerHighest: AppColors.paperDeep,
@@ -99,7 +101,7 @@ class AppTheme {
     final textTheme = base.textTheme
         .copyWith(
           displayLarge: TextStyle(
-            fontSize: 56,
+            fontSize: 44,
             fontWeight: FontWeight.w600,
             letterSpacing: -2.2,
             height: 1.02,
@@ -146,7 +148,7 @@ class AppTheme {
             color: AppColors.ink,
           ),
           bodyMedium: TextStyle(
-            fontSize: 13.5,
+            fontSize: 14,
             height: 1.5,
             color: AppColors.ink,
           ),
@@ -162,13 +164,17 @@ class AppTheme {
             color: AppColors.ink,
           ),
           labelSmall: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.8,
             color: AppColors.muted,
           ),
         )
-        .apply(bodyColor: AppColors.ink, displayColor: AppColors.ink);
+        .apply(
+          fontFamily: _font,
+          bodyColor: AppColors.ink,
+          displayColor: AppColors.ink,
+        );
 
     return base.copyWith(
       textTheme: textTheme,
@@ -187,32 +193,33 @@ class AppTheme {
         ),
         hintStyle: TextStyle(color: AppColors.faint, fontSize: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: AppColors.line),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: AppColors.accent, width: 1.4),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide(color: AppColors.expense),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          elevation: 0,
+          shadowColor: Colors.transparent,
           backgroundColor: AppColors.panel,
           foregroundColor: AppColors.onPanel,
           minimumSize: const Size(0, 50),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: const TextStyle(
+            fontFamily: _font,
             fontSize: 14,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.2,
@@ -225,66 +232,84 @@ class AppTheme {
           minimumSize: const Size(0, 46),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           side: BorderSide(color: AppColors.lineStrong),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          textStyle: const TextStyle(
+            fontFamily: _font,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
           ),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: AppColors.ink,
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+          textStyle: const TextStyle(
+            fontFamily: _font,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
           ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           foregroundColor: AppColors.ink,
           highlightColor: AppColors.paperDeep,
+          minimumSize: const Size(48, 48),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: AppColors.panel,
         contentTextStyle: TextStyle(color: AppColors.onPanel, fontSize: 13),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         actionTextColor: AppColors.onPanel,
         insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: AppColors.card,
+        elevation: 0,
+        shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         titleTextStyle: textTheme.titleLarge,
         contentTextStyle: textTheme.bodyMedium,
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: Colors.transparent,
+        elevation: 0,
+        modalElevation: 0,
         surfaceTintColor: Colors.transparent,
-        modalBarrierColor: AppColors.ink.withValues(alpha: 0.35),
+        modalBarrierColor: const Color(0xFF202520).withValues(alpha: 0.48),
       ),
       datePickerTheme: DatePickerThemeData(
         backgroundColor: AppColors.card,
+        elevation: 0,
+        shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         headerBackgroundColor: AppColors.paperDeep,
         headerForegroundColor: AppColors.ink,
         dayShape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        todayForegroundColor: WidgetStatePropertyAll(AppColors.expense),
-        todayBorder: BorderSide(color: AppColors.expense),
+        todayForegroundColor: WidgetStatePropertyAll(AppColors.accent),
+        todayBorder: BorderSide(color: AppColors.accent),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: AppColors.card,
+        elevation: 0,
+        shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         indicatorColor: AppColors.accentSoft,
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w600
                 : FontWeight.w500,

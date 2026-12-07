@@ -84,28 +84,19 @@ class _HomePageState extends State<HomePage> {
               PageHeader(
                 kicker: 'Jianzhang',
                 title: '记账',
-                subtitle: controller.isCurrentMonth
-                    ? '本月共 ${controller.summary.count} 笔'
-                    : '${monthLabel(controller.selectedMonth)} 的账目',
-                trailing: OutlinedButton.icon(
+                trailing: TextButton.icon(
                   onPressed: _openImport,
-                  icon: const Icon(Icons.file_download_outlined, size: 16),
+                  icon: const Icon(Icons.file_download_outlined, size: 18),
                   label: const Text('导入'),
                 ),
               ),
               const SizedBox(height: 20),
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: [
-                  Text(
-                    controller.isCurrentMonth ? '本月概览' : '月度概览',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1.4,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  const Spacer(),
                   MonthSwitcher(
                     month: controller.selectedMonth,
                     current: controller.isCurrentMonth,
@@ -113,73 +104,82 @@ class _HomePageState extends State<HomePage> {
                     onNext: () => controller.shiftMonth(1),
                     onCurrent: () => controller.goToMonth(DateTime.now()),
                   ),
+                  Text(
+                    '${controller.summary.count} 笔',
+                    style: TextStyle(fontSize: 14, color: AppColors.muted),
+                  ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              const Divider(),
+              const SizedBox(height: 24),
               _SummaryCard(
                 controller: controller,
                 onOpenSavings: widget.onOpenSavings,
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 24),
               TextField(
                 controller: _searchController,
                 onChanged: _onSearchChanged,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: '搜商家、备注、分类、账户或日期',
+                  hintText: '搜索账目或日期',
                   prefixIcon: Icon(
                     Icons.search_rounded,
-                    size: 19,
-                    color: AppColors.faint,
+                    size: 20,
+                    color: AppColors.muted,
                   ),
                   suffixIcon: _searchController.text.isEmpty
                       ? null
                       : IconButton(
+                          tooltip: '清空搜索',
                           onPressed: _clearSearch,
-                          icon: const Icon(Icons.close_rounded, size: 17),
+                          icon: const Icon(Icons.close_rounded, size: 18),
                         ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Row(
+              const SizedBox(height: 12),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   _FilterChip(
                     label: '全部',
                     selected: controller.filter == null,
                     onTap: () => controller.setFilter(null),
                   ),
-                  const SizedBox(width: 7),
                   _FilterChip(
                     label: '支出',
                     selected: controller.filter == EntryDirection.expense,
                     onTap: () => controller.setFilter(EntryDirection.expense),
                   ),
-                  const SizedBox(width: 7),
                   _FilterChip(
                     label: '收入',
                     selected: controller.filter == EntryDirection.income,
                     onTap: () => controller.setFilter(EntryDirection.income),
                   ),
-                  const Spacer(),
                   if (controller.search.isNotEmpty || controller.filter != null)
                     TextButton(
                       onPressed: () {
+                        _debounce?.cancel();
                         _searchController.clear();
                         controller.clearFilters();
                         setState(() {});
                       },
                       child: const Text('清空筛选'),
-                    )
-                  else
+                    ),
+                  if (controller.search.isNotEmpty || controller.filter != null)
                     Text(
                       '${controller.monthEntries.length} 笔',
-                      style: TextStyle(fontSize: 11, color: AppColors.faint),
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 24),
               if (groups.isEmpty)
                 EmptyState(
+                  compact: true,
                   icon: Icons.receipt_long_rounded,
                   title:
                       controller.search.isNotEmpty || controller.filter != null
@@ -187,19 +187,17 @@ class _HomePageState extends State<HomePage> {
                       : '这个月还没有账目',
                   message:
                       controller.search.isNotEmpty || controller.filter != null
-                      ? '换个关键词，或清空筛选试试。'
-                      : '点「记一笔」开始，或导入微信/支付宝账单。',
+                      ? '换个关键词，或清空筛选。'
+                      : '点「记一笔」，或导入账单。',
                   action: OutlinedButton.icon(
                     onPressed: _openImport,
-                    icon: const Icon(Icons.file_download_outlined, size: 16),
+                    icon: const Icon(Icons.file_download_outlined, size: 18),
                     label: const Text('导入账单'),
                   ),
                 )
               else
-                for (final group in groups) ...[
+                for (final group in groups)
                   _DayGroupCard(group: group, controller: controller),
-                  const SizedBox(height: 4),
-                ],
             ],
           ),
         ),
@@ -230,107 +228,51 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final summary = controller.summary;
-    final hasData = summary.count > 0;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-      decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1A201C14),
-            blurRadius: 34,
-            offset: Offset(0, 16),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                '本月支出',
-                style: TextStyle(
-                  fontSize: 11,
-                  letterSpacing: 1.8,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFFB9B5AA),
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Text(
-                  hasData ? '${summary.count} 笔' : '还没开始',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    color: Color(0xFFDCD7CB),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              Money.format(summary.expenseCents),
-              style: AppTheme.numeric(
-                size: 54,
-                color: const Color(0xFFF7F2E7),
-                letterSpacing: -2.2,
-              ),
+    final period = controller.isCurrentMonth ? '本月' : '当月';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$period支出',
+          style: TextStyle(fontSize: 14, color: AppColors.muted),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          Money.format(summary.expenseCents),
+          style: AppTheme.numeric(size: 44, letterSpacing: -1.4),
+        ),
+        const SizedBox(height: 20),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 24,
+          runSpacing: 16,
+          children: [
+            _HeroMetric(
+              label: '收入',
+              value: Money.format(summary.incomeCents),
+              color: summary.incomeCents > 0 ? AppColors.income : AppColors.ink,
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            hasData ? _summaryHint(summary) : '点「记一笔」，今天就能记下来。',
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: Color(0xFFAAA69B),
-              height: 1.5,
+            _HeroMetric(
+              label: '日均支出',
+              value: Money.format(_dailyAverage(summary, controller)),
             ),
-          ),
-          if (controller.isCurrentMonth) ...[
-            const SizedBox(height: 10),
-            _SavingsLine(controller: controller, onTap: onOpenSavings),
           ],
-          const SizedBox(height: 20),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.11)),
+        ),
+        if (summary.expenseCents > 0 &&
+            controller.expenseCategoryTotals.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _HeroMetric(
-                  label: '本月收入',
-                  value: Money.format(summary.incomeCents),
-                ),
-              ),
-              Expanded(
-                child: _HeroMetric(
-                  label: '结余',
-                  value: Money.format(summary.netCents),
-                  color: summary.netCents >= 0
-                      ? const Color(0xFFD7E4DB)
-                      : const Color(0xFFF0C9B9),
-                ),
-              ),
-              Expanded(
-                child: _HeroMetric(
-                  label: '日均支出',
-                  value: Money.format(_dailyAverage(summary, controller)),
-                ),
-              ),
-            ],
+          Text(
+            '${controller.expenseCategoryTotals.first.category}占支出 '
+            '${(controller.expenseCategoryTotals.first.amountCents / summary.expenseCents * 100).round()}%',
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
         ],
-      ),
+        const SizedBox(height: 20),
+        if (controller.isCurrentMonth)
+          _SavingsLine(controller: controller, onTap: onOpenSavings)
+        else
+          _BalanceLine(netCents: summary.netCents, period: period),
+      ],
     );
   }
 
@@ -338,18 +280,44 @@ class _SummaryCard extends StatelessWidget {
     final month = controller.selectedMonth;
     final now = DateTime.now();
     final days = isSameMonth(month, now) ? now.day : daysInMonth(month);
-    if (days <= 0) return 0;
-    return (summary.expenseCents / days).round();
+    return days <= 0 ? 0 : (summary.expenseCents / days).round();
   }
+}
 
-  String _summaryHint(LedgerSummary summary) {
-    if (summary.expenseCents == 0) return '这个月只有收入，账本很轻。';
-    final top = controller.expenseCategoryTotals.isEmpty
-        ? null
-        : controller.expenseCategoryTotals.first;
-    if (top == null) return '每一笔都算数。';
-    final percent = (top.amountCents / summary.expenseCents * 100).round();
-    return '最大头是${top.category}，占本月支出的 $percent%。';
+class _BalanceLine extends StatelessWidget {
+  const _BalanceLine({required this.netCents, this.period = '本月'});
+
+  final int netCents;
+  final String period;
+
+  @override
+  Widget build(BuildContext context) {
+    final negative = netCents < 0;
+    final color = negative
+        ? AppColors.expense
+        : netCents > 0
+        ? AppColors.income
+        : AppColors.ink;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (negative) ...[
+          Icon(Icons.error_outline_rounded, size: 20, color: color),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Text(
+            '$period${negative ? '超支' : '结余'} ${Money.format(netCents.abs())}',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -363,60 +331,40 @@ class _SavingsLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final goal = controller.monthGoalCents;
     final net = controller.summary.netCents;
-    if (goal <= 0) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(vertical: 2),
-          child: Text(
-            '还没有存钱目标，去存钱页设一个 →',
-            style: TextStyle(
-              fontSize: 11,
-              color: Color(0xFFDCD7CB),
-              height: 1.4,
-            ),
-          ),
-        ),
-      );
-    }
-    final met = net >= goal;
-    final color = net > 0
-        ? const Color(0xFFD7E4DB)
-        : net < 0
-        ? const Color(0xFFF0C9B9)
-        : const Color(0xFFAAA69B);
     final gap = goal - net;
-    final saved = net < 0
-        ? '本月结余 ${Money.format(net)}'
-        : '本月已存 ${Money.format(net)}';
-    final comparison = met
-        ? '超过目标 ${Money.format(-gap)}'
-        : '离目标还差 ${Money.format(gap)}';
-    final progress = (net / goal).clamp(0.0, 1.0).toDouble();
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '$saved，$comparison',
-              style: TextStyle(fontSize: 11, color: color, height: 1.4),
-            ),
-            const SizedBox(height: 7),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                minHeight: 3,
-                value: progress,
-                backgroundColor: Colors.white.withValues(alpha: 0.12),
-                valueColor: AlwaysStoppedAnimation<Color>(color),
+    final progress = goal > 0 ? (net / goal).clamp(0.0, 1.0).toDouble() : 0.0;
+    return Material(
+      color: AppColors.paperDeep,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _BalanceLine(netCents: net),
+              const SizedBox(height: 8),
+              Text(
+                goal <= 0
+                    ? '设置存钱目标 →'
+                    : '目标 ${Money.format(goal)} · '
+                          '${gap > 0 ? '还差' : '超出'} ${Money.format(gap.abs())}',
+                style: TextStyle(fontSize: 14, color: AppColors.muted),
               ),
-            ),
-          ],
+              if (goal > 0) ...[
+                const SizedBox(height: 12),
+                LinearProgressIndicator(
+                  minHeight: 4,
+                  value: progress,
+                  borderRadius: BorderRadius.circular(8),
+                  backgroundColor: AppColors.line,
+                  valueColor: AlwaysStoppedAnimation<Color>(AppColors.income),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -424,43 +372,33 @@ class _SavingsLine extends StatelessWidget {
 }
 
 class _HeroMetric extends StatelessWidget {
-  const _HeroMetric({
-    required this.label,
-    required this.value,
-    this.color = const Color(0xFFF7F2E7),
-  });
+  const _HeroMetric({required this.label, required this.value, this.color});
 
   final String label;
   final String value;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 10,
-            letterSpacing: 0.5,
-            color: Color(0xFF8F8B81),
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label  ',
+            style: TextStyle(color: AppColors.muted),
           ),
-        ),
-        const SizedBox(height: 6),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
+          TextSpan(
+            text: value,
             style: AppTheme.numeric(
               size: 16,
+              weight: FontWeight.w500,
               color: color,
               letterSpacing: -0.3,
             ),
           ),
-        ),
-      ],
+        ],
+      ),
+      style: TextStyle(fontSize: 14, color: AppColors.ink, height: 1.5),
     );
   }
 }
@@ -491,90 +429,68 @@ class _DayGroupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final net = group.netCents;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 24),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-            child: Row(
-              children: [
-                Text(
-                  dayLabel(group.date),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Text(
+                dayLabel(group.date),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
                 ),
-                const SizedBox(width: 7),
-                Text(
-                  '${group.entries.length} 笔',
-                  style: TextStyle(fontSize: 10.5, color: AppColors.faint),
+              ),
+              Text(
+                '${group.entries.length} 笔 · ${net >= 0 ? '+' : '−'}${Money.format(net.abs())}',
+                style: AppTheme.numeric(
+                  size: 12,
+                  weight: FontWeight.w500,
+                  color: net > 0 ? AppColors.income : AppColors.muted,
+                  letterSpacing: -0.2,
                 ),
-                const Spacer(),
-                Text(
-                  '${net >= 0 ? '+' : '-'}${Money.format(net.abs())}',
-                  style: AppTheme.numeric(
-                    size: 11.5,
-                    weight: FontWeight.w500,
-                    color: net >= 0 ? AppColors.income : AppColors.muted,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.line),
+          const SizedBox(height: 8),
+          for (final entry in group.entries) ...[
+            Dismissible(
+              key: ValueKey('entry-${entry.id}'),
+              direction: DismissDirection.endToStart,
+              background: Container(
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 18),
+                decoration: BoxDecoration(
+                  color: AppColors.paperDeep,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppColors.ink,
+                  size: 22,
+                ),
+              ),
+              confirmDismiss: (_) => showConfirmDialog(
+                context,
+                title: '删除这笔账？',
+                message: '删除后无法恢复，统计会立即更新。',
+                confirmLabel: '删除',
+                destructive: true,
+              ),
+              onDismissed: (_) => controller.deleteEntry(entry.id!),
+              child: EntryTile(
+                entry: entry,
+                onTap: () => showEntryEditor(context, controller, entry: entry),
+              ),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Column(
-              children: [
-                for (var i = 0; i < group.entries.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 52),
-                  Dismissible(
-                    key: ValueKey('entry-${group.entries[i].id}'),
-                    direction: DismissDirection.endToStart,
-                    background: Container(
-                      alignment: Alignment.centerRight,
-                      padding: const EdgeInsets.only(right: 18),
-                      decoration: BoxDecoration(
-                        color: AppColors.expense,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.delete_outline_rounded,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                    confirmDismiss: (_) => showConfirmDialog(
-                      context,
-                      title: '删除这笔账？',
-                      message: '删除后无法恢复，统计会立即更新。',
-                      confirmLabel: '删除',
-                      destructive: true,
-                    ),
-                    onDismissed: (_) =>
-                        controller.deleteEntry(group.entries[i].id!),
-                    child: EntryTile(
-                      entry: group.entries[i],
-                      dense: true,
-                      onTap: () => showEntryEditor(
-                        context,
-                        controller,
-                        entry: group.entries[i],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+            const Divider(height: 1, indent: 44),
+          ],
         ],
       ),
     );
@@ -594,25 +510,30 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.panel : AppColors.card,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: selected ? AppColors.panel : AppColors.line,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: selected ? AppColors.accentSoft : Colors.transparent,
+            border: Border.all(
+              color: selected ? AppColors.accent : Colors.transparent,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            color: selected ? AppColors.onPanel : AppColors.muted,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              color: selected ? AppColors.accent : AppColors.muted,
+            ),
           ),
         ),
       ),

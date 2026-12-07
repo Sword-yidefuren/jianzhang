@@ -139,13 +139,6 @@ class _ImportPageState extends State<ImportPage> {
           child: ListView(
             padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 36),
             children: [
-              const PageHeader(
-                kicker: 'Import',
-                title: '把账单搬进来',
-                subtitle:
-                    '支持微信/支付宝导出的 CSV / Excel，以及简账自己导出的 CSV；自动分类，并按交易单号去重。',
-              ),
-              const SizedBox(height: 20),
               const _HowToCard(),
               const SizedBox(height: 16),
               _PickerCard(
@@ -161,7 +154,7 @@ class _ImportPageState extends State<ImportPage> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: AppColors.expenseSoft,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: AppColors.expense.withValues(alpha: 0.2),
                       ),
@@ -205,12 +198,12 @@ class _ImportPageState extends State<ImportPage> {
                         ? null
                         : _import,
                     icon: _importing
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 16,
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: AppColors.onPanel,
                             ),
                           )
                         : const Icon(Icons.check_rounded, size: 18),
@@ -225,12 +218,10 @@ class _ImportPageState extends State<ImportPage> {
                 Center(
                   child: Text(
                     '导入后仍可在明细里修改分类或删除',
-                    style: TextStyle(fontSize: 10.5, color: AppColors.faint),
+                    style: TextStyle(fontSize: 12, color: AppColors.faint),
                   ),
                 ),
               ],
-              const SizedBox(height: 28),
-              const _PrivacyNote(),
             ],
           ),
         ),
@@ -244,61 +235,43 @@ class _HowToCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SectionCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '先导出，再解压',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 14),
-          const _Step(
+    return Material(
+      color: AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: AppColors.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        title: const Text(
+          '如何导出账单',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        expansionAnimationStyle: const AnimationStyle(
+          duration: Duration(milliseconds: 160),
+          reverseDuration: Duration(milliseconds: 160),
+        ),
+        children: const [
+          _Step(
             number: '01',
             title: '微信支付',
             detail: '我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单，选择“用于个人对账”。',
           ),
-          const SizedBox(height: 12),
-          const _Step(
+          SizedBox(height: 12),
+          _Step(
             number: '02',
             title: '支付宝',
             detail: '我的 → 账单 → 右上角更多 → 开具交易流水证明；或在电脑端下载余额收支明细。',
           ),
-          const SizedBox(height: 12),
-          const _Step(
+          SizedBox(height: 12),
+          _Step(
             number: '03',
             title: '解压得到 CSV 或 Excel',
             detail: '微信账单是加密 ZIP，先用邮件里的解压码在系统里解压，再来这里选 CSV 或 .xlsx。',
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.paper,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.line),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 15,
-                  color: AppColors.muted,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'App 不保存压缩包、邮箱或解压码。选择 CSV / Excel 后只在内存里解析，不保留原文件。',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                      height: 1.55,
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
         ],
       ),
@@ -328,12 +301,12 @@ class _Step extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: AppColors.paperDeep,
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
             number,
             style: TextStyle(
-              fontSize: 9.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.6,
               color: AppColors.muted,
@@ -356,7 +329,7 @@ class _Step extends StatelessWidget {
               Text(
                 detail,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: AppColors.muted,
                   height: 1.55,
                 ),
@@ -382,57 +355,45 @@ class _PickerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 20),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: AppColors.lineStrong,
-            style: BorderStyle.solid,
+    return Material(
+      color: AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: AppColors.lineStrong),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
+          child: Column(
+            children: [
+              Icon(
+                Icons.upload_file_rounded,
+                size: 24,
+                color: AppColors.accent,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                picking
+                    ? '正在读取…'
+                    : hasResults
+                    ? '重新选择账单'
+                    : '选择账单文件',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '微信 / 支付宝账单或简账导出的 CSV / Excel',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ],
           ),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: AppColors.accentSoft,
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: picking
-                  ? const Padding(
-                      padding: EdgeInsets.all(13),
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(
-                      Icons.upload_file_rounded,
-                      size: 22,
-                      color: AppColors.accent,
-                    ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              picking
-                  ? '正在读取…'
-                  : hasResults
-                  ? '重新选择账单'
-                  : '选择账单文件',
-              style: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '支持 CSV / Excel，可一次选多个',
-              style: TextStyle(fontSize: 11, color: AppColors.faint),
-            ),
-          ],
         ),
       ),
     );
@@ -455,16 +416,8 @@ class _FileResultCard extends StatelessWidget {
             children: [
               SoftTag(
                 label: result.source.label,
-                color: switch (result.source) {
-                  BillSource.wechat => AppColors.income,
-                  BillSource.alipay => const Color(0xFF3B6F9E),
-                  BillSource.own => AppColors.accent,
-                },
-                background: switch (result.source) {
-                  BillSource.wechat => AppColors.incomeSoft,
-                  BillSource.alipay => const Color(0xFFE1EAF2),
-                  BillSource.own => AppColors.accentSoft,
-                },
+                color: AppColors.accent,
+                background: AppColors.accentSoft,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -480,7 +433,7 @@ class _FileResultCard extends StatelessWidget {
               ),
               Text(
                 '${result.importableCount} 笔',
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             ],
           ),
@@ -490,19 +443,19 @@ class _FileResultCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   '支出 ${Money.format(result.expenseCents)}',
-                  style: TextStyle(fontSize: 11, color: AppColors.expense),
+                  style: TextStyle(fontSize: 12, color: AppColors.ink),
                 ),
               ),
               Expanded(
                 child: Text(
                   '收入 ${Money.format(result.incomeCents)}',
-                  style: TextStyle(fontSize: 11, color: AppColors.income),
+                  style: TextStyle(fontSize: 12, color: AppColors.income),
                 ),
               ),
               if (result.skippedRows > 0)
                 Text(
                   '跳过 ${result.skippedRows} 行',
-                  style: TextStyle(fontSize: 11, color: AppColors.faint),
+                  style: TextStyle(fontSize: 12, color: AppColors.faint),
                 ),
             ],
           ),
@@ -522,18 +475,18 @@ class _PlanCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(20),
+        color: AppColors.paperDeep,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '导入预览',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               letterSpacing: 1.6,
-              color: Color(0xFFAAA69B),
+              color: AppColors.muted,
             ),
           ),
           const SizedBox(height: 10),
@@ -542,32 +495,26 @@ class _PlanCard extends StatelessWidget {
             children: [
               Text(
                 '${plan.entries.length}',
-                style: AppTheme.numeric(
-                  size: 34,
-                  color: const Color(0xFFF7F2E7),
-                ),
+                style: AppTheme.numeric(size: 34, color: AppColors.ink),
               ),
               const SizedBox(width: 6),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(bottom: 5),
                 child: Text(
                   '笔可导入',
-                  style: TextStyle(fontSize: 12, color: Color(0xFFDCD7CB)),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
               ),
               const Spacer(),
               if (plan.duplicateCount > 0)
                 Text(
                   '重复 ${plan.duplicateCount} 笔',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFFE2B99F),
-                  ),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
             ],
           ),
           const SizedBox(height: 14),
-          Container(height: 1, color: Colors.white.withValues(alpha: 0.1)),
+          Container(height: 1, color: AppColors.line),
           const SizedBox(height: 14),
           Row(
             children: [
@@ -575,21 +522,21 @@ class _PlanCard extends StatelessWidget {
                 child: _PlanMetric(
                   label: '支出',
                   value: Money.format(plan.expenseCents),
-                  color: const Color(0xFFF0C9B9),
+                  color: AppColors.ink,
                 ),
               ),
               Expanded(
                 child: _PlanMetric(
                   label: '收入',
                   value: Money.format(plan.incomeCents),
-                  color: const Color(0xFFD7E4DB),
+                  color: AppColors.income,
                 ),
               ),
               Expanded(
                 child: _PlanMetric(
                   label: '跳过行',
                   value: '${plan.skippedRows}',
-                  color: const Color(0xFFAAA69B),
+                  color: AppColors.muted,
                 ),
               ),
             ],
@@ -616,10 +563,7 @@ class _PlanMetric extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 10, color: Color(0xFF8F8B81)),
-        ),
+        Text(label, style: TextStyle(fontSize: 12, color: AppColors.muted)),
         const SizedBox(height: 5),
         FittedBox(
           fit: BoxFit.scaleDown,
@@ -627,26 +571,6 @@ class _PlanMetric extends StatelessWidget {
           child: Text(value, style: AppTheme.numeric(size: 14, color: color)),
         ),
       ],
-    );
-  }
-}
-
-class _PrivacyNote extends StatelessWidget {
-  const _PrivacyNote();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        children: [
-          Icon(Icons.shield_outlined, size: 18, color: AppColors.faint),
-          SizedBox(height: 6),
-          Text(
-            '解析和入库都在这台设备上完成',
-            style: TextStyle(fontSize: 10.5, color: AppColors.faint),
-          ),
-        ],
-      ),
     );
   }
 }

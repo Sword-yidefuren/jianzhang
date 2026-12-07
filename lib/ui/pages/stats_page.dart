@@ -58,11 +58,7 @@ class _StatsPageState extends State<StatsPage> {
 
     return PageScrollBody(
       children: [
-        PageHeader(
-          kicker: 'Insights',
-          title: '统计',
-          subtitle: _yearView ? '把一年的账看清楚，不用做表格。' : '把一个月的账看清楚，不用做表格。',
-        ),
+        PageHeader(title: '统计'),
         const SizedBox(height: 18),
         Row(
           children: [
@@ -81,7 +77,10 @@ class _StatsPageState extends State<StatsPage> {
           ],
         ),
         const SizedBox(height: 12),
-        Row(
+        Wrap(
+          spacing: 16,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (_yearView)
               _YearSwitcher(
@@ -97,7 +96,6 @@ class _StatsPageState extends State<StatsPage> {
                 onNext: () => controller.shiftMonth(1),
                 onCurrent: () => controller.goToMonth(DateTime.now()),
               ),
-            const Spacer(),
             Text(
               '${entries.length} 笔',
               style: TextStyle(fontSize: 11, color: AppColors.faint),
@@ -134,9 +132,7 @@ class _StatsPageState extends State<StatsPage> {
                             Money.format(totalCents),
                             style: AppTheme.numeric(
                               size: 38,
-                              color: _direction == EntryDirection.expense
-                                  ? AppColors.expense
-                                  : AppColors.income,
+                              color: AppColors.accent,
                             ),
                           ),
                         ),
@@ -308,7 +304,7 @@ class _RangeToggle extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: AppColors.paperDeep,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -347,19 +343,12 @@ class _RangeItem extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
           color: selected ? AppColors.card : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          boxShadow: selected
-              ? const [
-                  BoxShadow(
-                    color: Color(0x0D201C14),
-                    blurRadius: 6,
-                    offset: Offset(0, 2),
-                  ),
-                ]
-              : null,
         ),
         child: Text(
           label,
@@ -388,11 +377,11 @@ class _YearSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 38,
+      height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 4),
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.line),
       ),
       child: Row(
@@ -426,10 +415,10 @@ class _YearArrow extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(8),
       child: SizedBox(
-        width: 28,
-        height: 30,
+        width: 48,
+        height: 48,
         child: Icon(icon, size: 18, color: AppColors.muted),
       ),
     );
@@ -448,7 +437,7 @@ class _StatsToggle extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: AppColors.paperDeep,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -459,24 +448,16 @@ class _StatsToggle extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
+                constraints: const BoxConstraints(minHeight: 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 13,
-                  vertical: 7,
+                  vertical: 14,
                 ),
                 decoration: BoxDecoration(
                   color: value == direction
                       ? AppColors.card
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
-                  boxShadow: value == direction
-                      ? const [
-                          BoxShadow(
-                            color: Color(0x0D201C14),
-                            blurRadius: 6,
-                            offset: Offset(0, 2),
-                          ),
-                        ]
-                      : null,
                 ),
                 child: Text(
                   direction.label,
@@ -486,9 +467,7 @@ class _StatsToggle extends StatelessWidget {
                         ? FontWeight.w600
                         : FontWeight.w500,
                     color: value == direction
-                        ? (direction == EntryDirection.expense
-                              ? AppColors.expense
-                              : AppColors.income)
+                        ? AppColors.accent
                         : AppColors.muted,
                   ),
                 ),

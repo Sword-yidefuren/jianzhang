@@ -30,23 +30,57 @@ class TrendChart extends StatelessWidget {
       height: height,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          return GestureDetector(
-            onTapDown: onMonthTap == null
-                ? null
-                : (details) {
-                    final width = constraints.maxWidth;
-                    final slot = width / math.max(data.length, 1);
-                    final index = (details.localPosition.dx / slot)
-                        .floor()
-                        .clamp(0, data.length - 1);
-                    onMonthTap!(data[index].month);
-                  },
-            child: CustomPaint(
-              size: Size(constraints.maxWidth, height),
-              painter: _TrendPainter(
-                data: data,
-                direction: direction,
-                selectedMonth: selectedMonth,
+          if (data.isEmpty) {
+            return Center(
+              child: Text(
+                '这个时段还没有账目',
+                style: TextStyle(color: AppColors.muted),
+              ),
+            );
+          }
+          final chartWidth = math.max(constraints.maxWidth, data.length * 48.0);
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: chartWidth,
+              height: height,
+              child: Stack(
+                children: [
+                  CustomPaint(
+                    size: Size(chartWidth, height),
+                    painter: _TrendPainter(
+                      data: data,
+                      direction: direction,
+                      selectedMonth: selectedMonth,
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: Row(
+                      children: [
+                        for (final item in data)
+                          Expanded(
+                            child: Semantics(
+                              button: onMonthTap != null,
+                              selected:
+                                  item.month.year == selectedMonth.year &&
+                                  item.month.month == selectedMonth.month,
+                              label:
+                                  '${item.month.year}年${item.month.month}月${direction.label} '
+                                  '${Money.format(direction == EntryDirection.expense ? item.expenseCents : item.incomeCents)}',
+                              child: InkWell(
+                                onTap: onMonthTap == null
+                                    ? null
+                                    : () => onMonthTap!(item.month),
+                                borderRadius: BorderRadius.circular(8),
+                                focusColor: AppColors.accentSoft,
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           );
@@ -91,9 +125,7 @@ class _TrendPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
-    final activeColor = direction == EntryDirection.expense
-        ? AppColors.expense
-        : AppColors.income;
+    final activeColor = AppColors.accent;
 
     for (var i = 0; i < data.length; i++) {
       final isSelected =
@@ -107,15 +139,15 @@ class _TrendPainter extends CustomPainter {
           .toDouble();
       final rect = RRect.fromRectAndCorners(
         Rect.fromLTWH(left, chartBottom - barHeight, barWidth, barHeight),
-        topLeft: const Radius.circular(7),
-        topRight: const Radius.circular(7),
-        bottomLeft: const Radius.circular(3),
-        bottomRight: const Radius.circular(3),
+        topLeft: const Radius.circular(8),
+        topRight: const Radius.circular(8),
+        bottomLeft: const Radius.circular(8),
+        bottomRight: const Radius.circular(8),
       );
       final paint = Paint()
         ..color = isSelected
             ? activeColor
-            : activeColor.withValues(alpha: values[i] == 0 ? 0.12 : 0.28);
+            : AppColors.muted.withValues(alpha: values[i] == 0 ? 0.12 : 0.35);
       canvas.drawRRect(rect, paint);
 
       if (isSelected && values[i] > 0) {

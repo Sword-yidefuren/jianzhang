@@ -39,7 +39,7 @@ class CategoryDonut extends StatelessWidget {
               Text(
                 direction == EntryDirection.expense ? '支出' : '收入',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 12,
                   letterSpacing: 1.6,
                   fontWeight: FontWeight.w600,
                   color: AppColors.muted,
@@ -83,15 +83,21 @@ class _DonutPainter extends CustomPainter {
     if (totalCents <= 0 || totals.isEmpty) return;
     final gap = totals.length > 1 ? 0.035 : 0.0;
     var start = -math.pi / 2;
-    for (final item in totals) {
+    for (var index = 0; index < totals.length; index++) {
+      final item = totals[index];
       final sweep = item.amountCents / totalCents * math.pi * 2;
       if (sweep <= 0) continue;
-      final category = categoryFor(item.category, EntryDirection.expense);
       final paint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.butt
-        ..color = category.color;
+        ..color = index == 0
+            ? AppColors.accent
+            : Color.lerp(
+                AppColors.muted,
+                AppColors.paperDeep,
+                (index / math.max(totals.length - 1, 1)) * 0.65,
+              )!;
       final effectiveSweep = math.max(sweep - gap, 0.006);
       canvas.drawArc(rect, start + gap / 2, effectiveSweep, false, paint);
       start += sweep;
@@ -168,13 +174,13 @@ class _CategoryList extends StatelessWidget {
       return Padding(
         padding: EdgeInsets.symmetric(vertical: 28),
         child: Text(
-          '这个月还没有账目',
+          '这个时段还没有账目',
           textAlign: TextAlign.center,
           style: TextStyle(color: AppColors.muted, fontSize: 13),
         ),
       );
     }
-    final rows = totals.take(maxRows).toList();
+    final rows = totals;
     return Column(
       children: [
         for (var i = 0; i < rows.length; i++) ...[
@@ -185,31 +191,6 @@ class _CategoryList extends StatelessWidget {
             direction: direction,
           ),
         ],
-        if (totals.length > maxRows)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              children: [
-                Text(
-                  '另有 ${totals.length - maxRows} 个分类',
-                  style: TextStyle(fontSize: 11, color: AppColors.faint),
-                ),
-                const Spacer(),
-                Text(
-                  Money.format(
-                    totals
-                        .skip(maxRows)
-                        .fold(0, (sum, item) => sum + item.amountCents),
-                  ),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppColors.faint,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
       ],
     );
   }
@@ -228,21 +209,11 @@ class _CategoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final category = categoryFor(total.category, direction);
     final percent = totalCents <= 0 ? 0.0 : total.amountCents / totalCents;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 11),
       child: Row(
         children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: category.color,
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -262,7 +233,7 @@ class _CategoryRow extends StatelessWidget {
                     Text(
                       '${(percent * 100).round()}%',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 12,
                         color: AppColors.faint,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
@@ -271,12 +242,12 @@ class _CategoryRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
+                  borderRadius: BorderRadius.circular(8),
                   child: LinearProgressIndicator(
                     value: percent,
                     minHeight: 3,
                     backgroundColor: AppColors.paperDeep,
-                    valueColor: AlwaysStoppedAnimation(category.color),
+                    valueColor: AlwaysStoppedAnimation(AppColors.accent),
                   ),
                 ),
               ],

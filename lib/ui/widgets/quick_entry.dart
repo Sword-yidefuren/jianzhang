@@ -1,15 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../domain/categories.dart';
 import '../../domain/quick_parser.dart';
 import '../../state/ledger_controller.dart';
-import '../sheets/entry_sheet.dart';
+import '../../state/voice_service.dart';
 import '../theme.dart';
-import 'components.dart';
 
 class QuickEntry extends StatefulWidget {
   const QuickEntry({
@@ -18,536 +18,597 @@ class QuickEntry extends StatefulWidget {
     this.autofocus = false,
     this.showDetailedAction = true,
     this.onSaved,
+    this.voiceService,
   });
 
   final LedgerController controller;
   final bool autofocus;
   final bool showDetailedAction;
   final VoidCallback? onSaved;
+  final VoiceService? voiceService;
 
   @override
   State<QuickEntry> createState() => _QuickEntryState();
 }
 
-class _QuickEntryState extends State<QuickEntry> {
-  final _textController = TextEditingController();
-  final _focusNode = FocusNode();
-  final _speech = SpeechToText();
+class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  late final VoiceService _voice;
   ParsedEntry? _parsed;
-  bool _voiceAvailable = false;
-  bool _voiceStarting = false;
-  bool _voiceListening = false;
-  bool _networkVoicePreferred = false;
+  bool _ownsSession = false;
+  bool _appliedVoice = false;
+  bool _holding = false;
+  String _draft = '';
+  TextSelection _selection = const TextSelection.collapsed(offset: 0);
+  String? _saveError;
 
   @override
   void initState() {
     super.initState();
-    _focusNode.addListener(() {
-      if (mounted) setState(() {});
-    });
+    _voice = widget.voiceService ?? VoiceService.shared;
+    _voice.addListener(_voiceChanged);
+    _focus.addListener(_focusChanged);
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
-    _textController.dispose();
-    _focusNode.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _voice.removeListener(_voiceChanged);
+    if (_ownsSession) unawaited(_voice.cancel());
+    _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _startVoice({bool? allowNetwork}) async {
-    if (_voiceStarting || _voiceListening) return;
-    final useNetwork = allowNetwork ?? _networkVoicePreferred;
-    FocusManager.instance.primaryFocus?.unfocus();
-    HapticFeedback.mediumImpact();
-    setState(() => _voiceStarting = true);
-    try {
-      if (!_voiceAvailable) {
-        _voiceAvailable = await _speech.initialize(
-          onError: (error) {
-            if (!mounted) return;
-            if (error.errorMsg.contains('network')) {
-              _offerNetworkVoice();
-            } else {
-              _showVoiceError(_voiceErrorMessage(error.errorMsg));
-            }
-          },
-          onStatus: (status) {
-            if (!mounted) return;
-            if (status == 'done' || status == 'notListening') {
-              setState(() => _voiceListening = false);
-            }
-          },
-        );
-      }
-      if (!_voiceAvailable) {
-        _showVoiceError('这台设备没有可用的语音识别，继续打字吧');
-        return;
-      }
-      final started = await _speech.listen(
-        onResult: (result) {
-          if (!mounted) return;
-          final words = result.recognizedWords.trim();
-          if (words.isEmpty) return;
-          _textController.text = words;
-          _textController.selection = TextSelection.collapsed(
-            offset: words.length,
-          );
-          _onChanged(words);
-        },
-        listenOptions: SpeechListenOptions(
-          onDevice: !useNetwork,
-          partialResults: true,
-          localeId: 'zh_CN',
-          listenMode: ListenMode.dictation,
-          listenFor: const Duration(seconds: 30),
-          pauseFor: const Duration(seconds: 2),
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Permission dialogs can briefly make the app inactive; still cancel the
+    // held gesture so granting permission cannot trigger a late microphone.
+    if (state != AppLifecycleState.resumed && _ownsSession && _voice.busy) {
+      _holding = false;
+      unawaited(_voice.cancel());
+    }
+  }
+
+  void _focusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _voiceChanged() {
+    if (!mounted || !_ownsSession) return;
+    if (_voice.phase == VoicePhase.review && !_appliedVoice) {
+      _appliedVoice = true;
+      final start = _selection.isValid
+          ? _selection.start.clamp(0, _draft.length)
+          : _draft.length;
+      final end = _selection.isValid
+          ? _selection.end.clamp(start, _draft.length)
+          : start;
+      final words = _voice.transcript;
+      final before = _draft.substring(0, start);
+      final after = _draft.substring(end);
+      final prefix = before.isNotEmpty && !before.endsWith(' ')
+          ? '$before '
+          : before;
+      final suffix = after.isNotEmpty && !after.startsWith(' ')
+          ? ' $after'
+          : after;
+      final merged = '$prefix$words$suffix';
+      _text.value = TextEditingValue(
+        text: merged,
+        selection: TextSelection.collapsed(
+          offset: prefix.length + words.length,
         ),
       );
-      if (mounted) setState(() => _voiceListening = started);
-      if (!started) {
-        if (useNetwork) {
-          _showVoiceError('语音识别没能启动，继续打字吧');
-        } else {
-          _offerNetworkVoice();
-        }
-      }
-    } catch (_) {
-      _showVoiceError('语音识别不可用，继续打字吧');
-    } finally {
-      if (mounted) setState(() => _voiceStarting = false);
+      _parsed = QuickParser.parse(merged, defaultAccount: '微信');
     }
+    setState(() {});
   }
 
-  void _offerNetworkVoice() {
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('本机没有离线中文语音，可以用系统识别（会联网）'),
-        duration: const Duration(seconds: 6),
-        action: SnackBarAction(
-          label: '用系统识别',
-          onPressed: () {
-            _networkVoicePreferred = true;
-            _startVoice(allowNetwork: true);
-          },
-        ),
-      ),
-    );
+  Future<void> _startVoice({bool? useSystem, bool held = false}) async {
+    if (_voice.busy) return;
+    _holding = held;
+    _ownsSession = true;
+    _appliedVoice = false;
+    _draft = _text.text;
+    _selection = _text.selection;
+    _focus.unfocus();
+    _saveError = null;
+    unawaited(HapticFeedback.selectionClick());
+    await _voice.start(useSystem: useSystem);
   }
 
-  Future<void> _stopVoice() async {
-    if (!_voiceListening) return;
-    HapticFeedback.selectionClick();
-    try {
-      await _speech.stop();
-    } catch (_) {
-      // 停止失败不影响已识别的文字。
-    }
-    if (mounted) setState(() => _voiceListening = false);
+  void _releaseVoice() {
+    if (!_holding) return;
+    _holding = false;
+    unawaited(_voice.stop());
   }
 
-  String _voiceErrorMessage(String raw) {
-    if (raw.contains('permission')) return '需要麦克风权限；也可以继续打字';
-    if (raw.contains('network')) return '这台设备没有离线语音包，继续打字吧';
-    return '语音识别不可用，继续打字吧';
-  }
-
-  void _showVoiceError(String message) {
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
-    );
+  void _cancelVoice() {
+    _holding = false;
+    unawaited(_voice.cancel());
   }
 
   void _onChanged(String value) {
     setState(() {
+      _saveError = null;
       _parsed = QuickParser.parse(value, defaultAccount: '微信');
     });
   }
 
-  void _submit() {
-    final text = _textController.text.trim();
-    if (text.isEmpty) {
-      _focusNode.requestFocus();
-      return;
-    }
-    final parsed = _parsed;
-    if (parsed == null) {
-      showEntryEditor(context, widget.controller, initialText: text);
-      return;
-    }
-    final id = widget.controller.addParsed(parsed);
-    _textController.clear();
-    setState(() => _parsed = null);
-    _focusNode.requestFocus();
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          '已记下 ${parsed.direction.label} ${Money.format(parsed.amountCents)} · ${parsed.category}',
-        ),
-        duration: const Duration(seconds: 4),
-        persist: false,
-        action: SnackBarAction(
-          label: '撤销',
-          onPressed: () => widget.controller.deleteEntry(id),
-        ),
-      ),
-    );
-    widget.onSaved?.call();
-  }
-
-  void _useExample(String text) {
-    _textController.text = text;
-    _textController.selection = TextSelection.collapsed(offset: text.length);
-    _onChanged(text);
-    _focusNode.requestFocus();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final parsed = _parsed;
-    return SectionCard(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: AppColors.accentSoft,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 16,
-                  color: AppColors.accent,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '一句话记账',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                _textController.text.isEmpty ? '试试直接说' : '回车保存',
-                style: TextStyle(fontSize: 10.5, color: AppColors.faint),
-              ),
-            ],
+  Future<void> _systemVoice() async {
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('使用系统识别？'),
+        content: const Text('系统语音服务可能将声音发送至服务提供方。仅本次应用会话使用此方式，可随时切回本机识别。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
           ),
-          const SizedBox(height: 16),
-          GestureDetector(
-            onLongPress: !_voiceStarting && !_voiceListening
-                ? () => _startVoice()
-                : null,
-            onLongPressEnd: _voiceListening ? (_) => _stopVoice() : null,
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
-              decoration: BoxDecoration(
-                color: AppColors.input,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _focusNode.hasFocus
-                      ? AppColors.accent.withValues(alpha: 0.6)
-                      : AppColors.line,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('quick-entry-input'),
-                      controller: _textController,
-                      focusNode: _focusNode,
-                      autofocus: widget.autofocus,
-                      enableInteractiveSelection: false,
-                      textInputAction: TextInputAction.done,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.ink,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '例如：午饭 25 微信',
-                        hintStyle: TextStyle(
-                          fontSize: 14,
-                          color: AppColors.faint,
-                          fontWeight: FontWeight.w400,
-                        ),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(vertical: 12),
-                        isDense: true,
-                      ),
-                      onChanged: _onChanged,
-                      onSubmitted: (_) => _submit(),
-                      onTap: () => setState(() {}),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: '按住说话（仅本机）',
-                    child: GestureDetector(
-                      onLongPressStart: (_) => _startVoice(),
-                      onLongPressEnd: (_) => _stopVoice(),
-                      child: Container(
-                        width: 38,
-                        height: 42,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _voiceListening
-                              ? AppColors.expenseSoft
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: _voiceStarting
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Icon(
-                                _voiceListening
-                                    ? Icons.mic_rounded
-                                    : Icons.mic_none_rounded,
-                                size: 19,
-                                color: _voiceListening
-                                    ? AppColors.expense
-                                    : AppColors.muted,
-                              ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    width: 42,
-                    height: 42,
-                    child: IconButton.filled(
-                      onPressed: _submit,
-                      style: IconButton.styleFrom(
-                        backgroundColor: _textController.text.trim().isEmpty
-                            ? AppColors.paperDeep
-                            : AppColors.panel,
-                        foregroundColor: _textController.text.trim().isEmpty
-                            ? AppColors.faint
-                            : Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                      ),
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 19),
-                      tooltip: '记下',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_voiceStarting || _voiceListening)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-              decoration: BoxDecoration(
-                color: AppColors.expenseSoft,
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(
-                  color: AppColors.expense.withValues(alpha: 0.25),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: AppColors.expense.withValues(alpha: 0.14),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.mic_rounded,
-                      size: 15,
-                      color: AppColors.expense,
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      _voiceStarting ? '正在准备麦克风…' : '正在听…松开结束',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.expense,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '仅本机',
-                    style: TextStyle(fontSize: 9.5, color: AppColors.expense),
-                  ),
-                ],
-              ),
-            )
-          else
-            Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text(
-                '短按输入框打字，长按输入框或麦克风说话（仅本机）',
-                style: TextStyle(fontSize: 10.5, color: AppColors.faint),
-              ),
-            ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 180),
-            alignment: Alignment.topCenter,
-            child: parsed == null
-                ? _Examples(onTap: _useExample)
-                : _Preview(parsed: parsed),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Icon(
-                Icons.lock_outline_rounded,
-                size: 12,
-                color: AppColors.faint,
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  '只在这台设备解析，不联网',
-                  style: TextStyle(fontSize: 10.5, color: AppColors.faint),
-                ),
-              ),
-              if (widget.showDetailedAction)
-                TextButton.icon(
-                  onPressed: () => showEntryEditor(context, widget.controller),
-                  icon: const Icon(Icons.tune_rounded, size: 14),
-                  label: const Text('详细记一笔'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.muted,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    minimumSize: const Size(0, 30),
-                    textStyle: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-            ],
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('使用系统识别'),
           ),
         ],
       ),
     );
+    if (agreed == true && mounted) await _startVoice(useSystem: true);
   }
-}
 
-class _Preview extends StatelessWidget {
-  const _Preview({required this.parsed});
+  void _submit() {
+    final parsed = _parsed;
+    if (parsed == null || _voice.busy) return;
+    try {
+      final id = widget.controller.addParsed(parsed);
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '已记下 ${parsed.direction.label} ${Money.format(parsed.amountCents)} · ${parsed.category} · ${parsed.account}',
+          ),
+          duration: const Duration(seconds: 4),
+          persist: false,
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () => widget.controller.deleteEntry(id),
+          ),
+        ),
+      );
+      _text.clear();
+      setState(() => _parsed = null);
+      widget.onSaved?.call();
+    } catch (_) {
+      setState(() => _saveError = '保存失败，文字已保留，请重试');
+    }
+  }
 
-  final ParsedEntry parsed;
+  Future<String?> _editText(
+    String title,
+    String value, {
+    bool amount = false,
+  }) async {
+    final controller = TextEditingController(text: value);
+    String? error;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          void confirm() {
+            final text = controller.text.trim();
+            if (amount && (Money.tryParseToCents(text) ?? 0) <= 0) {
+              update(() => error = '请输入大于 0 的金额，最多两位小数');
+              return;
+            }
+            Navigator.pop(context, text);
+          }
+
+          return AlertDialog(
+            title: Text(title),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType: amount
+                  ? const TextInputType.numberWithOptions(decimal: true)
+                  : TextInputType.text,
+              decoration: InputDecoration(errorText: error),
+              onSubmitted: (_) => confirm(),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('取消'),
+              ),
+              FilledButton(onPressed: confirm, child: const Text('确定')),
+            ],
+          );
+        },
+      ),
+    );
+    // The dialog's closing animation may still use its controller.
+    Future<void>.delayed(const Duration(milliseconds: 200), controller.dispose);
+    return result;
+  }
+
+  Future<String?> _choose(String title, List<String> values, String current) =>
+      showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text(title),
+          children: [
+            for (final value in values)
+              ListTile(
+                title: Text(value),
+                trailing: value == current
+                    ? Icon(Icons.check, color: AppColors.accent)
+                    : null,
+                onTap: () => Navigator.pop(context, value),
+              ),
+          ],
+        ),
+      );
+
+  Future<void> _editAmount() async {
+    final parsed = _parsed;
+    if (parsed == null) {
+      final result = await _editText('多少钱？', '', amount: true);
+      if (result != null && mounted) {
+        _text.text = '${_text.text} $result';
+        _onChanged(_text.text);
+      }
+      return;
+    }
+    final result = await _editText(
+      '金额',
+      Money.inputValue(parsed.amountCents),
+      amount: true,
+    );
+    if (result != null && mounted) {
+      setState(
+        () => _parsed = parsed.copyWith(
+          amountCents: Money.tryParseToCents(result),
+        ),
+      );
+    }
+  }
+
+  Future<void> _editCategory() async {
+    final parsed = _parsed!;
+    final pool = parsed.direction == EntryDirection.expense
+        ? expenseCategories
+        : incomeCategories;
+    final result = await _choose(
+      '分类',
+      pool.map((e) => e.name).toList(),
+      parsed.category,
+    );
+    if (result != null && mounted) {
+      setState(() => _parsed = parsed.copyWith(category: result));
+    }
+  }
+
+  Future<void> _editAccount() async {
+    final parsed = _parsed!;
+    final result = await _choose('账户', [
+      '微信',
+      '支付宝',
+      '银行卡',
+      '现金',
+      '其他',
+    ], parsed.account);
+    if (result != null && mounted) {
+      setState(() => _parsed = parsed.copyWith(account: result));
+    }
+  }
+
+  Future<void> _editDate() async {
+    final parsed = _parsed!;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: parsed.occurredAt,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (date != null && mounted) {
+      setState(
+        () => _parsed = parsed.copyWith(
+          occurredAt: DateTime(
+            date.year,
+            date.month,
+            date.day,
+            parsed.occurredAt.hour,
+            parsed.occurredAt.minute,
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _row(String label, String value, VoidCallback onTap) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text(label, style: TextStyle(fontSize: 13, color: AppColors.muted)),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
+      ],
+    ),
+    onTap: _voice.busy ? null : onTap,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final isExpense = parsed.direction == EntryDirection.expense;
-    final color = isExpense ? AppColors.expense : AppColors.income;
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: color.withValues(alpha: 0.18)),
+    final parsed = _parsed;
+    final active = _ownsSession && _voice.busy;
+    final phase = _ownsSession ? _voice.phase : VoicePhase.idle;
+    final empty = _text.text.isEmpty;
+    final field = TextField(
+      key: const Key('quick-entry-input'),
+      controller: _text,
+      focusNode: _focus,
+      autofocus: widget.autofocus,
+      readOnly: active,
+      enableInteractiveSelection: !empty,
+      minLines: 1,
+      maxLines: 3,
+      textInputAction: TextInputAction.done,
+      decoration: const InputDecoration(
+        hintText: '例如：午饭 25 微信',
+        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      ),
+      onChanged: _onChanged,
+      onSubmitted: (_) => _submit(),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_ownsSession) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _voice.modeLabel,
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ),
+              if (_voice.systemMode)
+                TextButton(
+                  onPressed: active
+                      ? null
+                      : () {
+                          setState(() => _voice.systemMode = false);
+                        },
+                  child: const Text('切回本机'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        Listener(
+          // Gesture arena can lose onLongPressEnd when a child handles the
+          // pointer; physical pointer-up must always end a held recording.
+          onPointerUp: (_) => _releaseVoice(),
+          onPointerCancel: (_) => _cancelVoice(),
+          child: GestureDetector(
+            onLongPressStart: empty || _holding
+                ? (_) => _startVoice(held: true)
+                : null,
+            onLongPressEnd: (_) => _releaseVoice(),
+            onLongPressMoveUpdate: (event) {
+              if (_holding && event.offsetFromOrigin.dy < -48) _cancelVoice();
+            },
+            onTap: active ? null : () => setState(() => _focus.requestFocus()),
+            child: AbsorbPointer(
+              absorbing: empty && !_focus.hasFocus || active,
+              child: field,
+            ),
+          ),
         ),
-        child: Row(
+        const SizedBox(height: 8),
+        Row(
           children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 9),
-            SoftTag(
-              label: parsed.direction.label,
-              color: color,
-              background: color.withValues(alpha: 0.12),
-            ),
-            const SizedBox(width: 7),
-            Flexible(
+            Expanded(
               child: Text(
-                '${parsed.category}  ·  ${parsed.account}  ·  ${dayLabel(parsed.occurredAt)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                active ? '上滑取消' : '短按打字，按住说话',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             ),
-            const Spacer(),
-            Text(
-              Money.format(parsed.amountCents),
-              style: AppTheme.numeric(
-                size: 17,
-                color: color,
-                letterSpacing: -0.4,
+            Tooltip(
+              message: active ? '结束语音' : '说话：轻点开始，或按住',
+              child: GestureDetector(
+                onLongPressStart: (_) => _startVoice(held: true),
+                onLongPressEnd: (_) => _releaseVoice(),
+                onLongPressMoveUpdate: (event) {
+                  if (event.offsetFromOrigin.dy < -48) _cancelVoice();
+                },
+                child: IconButton(
+                  key: const Key('voice-button'),
+                  onPressed: phase == VoicePhase.finalizing
+                      ? null
+                      : () {
+                          if (active) {
+                            unawaited(_voice.stop());
+                          } else {
+                            unawaited(_startVoice());
+                          }
+                        },
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  icon: Icon(
+                    active ? Icons.stop_rounded : Icons.mic_none_rounded,
+                    color: AppColors.accent,
+                  ),
+                ),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _Examples extends StatelessWidget {
-  const _Examples({required this.onTap});
-
-  final ValueChanged<String> onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    const examples = ['午饭 25', '打车 18.5 支付宝', '工资 12000', '昨天 超市 128 微信'];
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Wrap(
-        spacing: 7,
-        runSpacing: 7,
-        children: [
-          for (final example in examples)
-            InkWell(
-              onTap: () => onTap(example),
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppColors.paper,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Text(
-                  example,
-                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-                ),
+        if (active || phase == VoicePhase.error) ...[
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: phase == VoicePhase.error
+                    ? AppColors.expenseSoft
+                    : AppColors.accentSoft,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    switch (phase) {
+                      VoicePhase.preparing =>
+                        _voice.slowStart ? '语音服务启动较慢，可以改用键盘' : '正在连接麦克风…',
+                      VoicePhase.listening =>
+                        _holding ? '请说话 · 松开结束' : '请说话 · 点停止结束',
+                      VoicePhase.finalizing => '正在整理最后几个字…',
+                      _ => _voice.error ?? '没听清，请重试',
+                    },
+                    style: TextStyle(
+                      color: phase == VoicePhase.error
+                          ? AppColors.expense
+                          : AppColors.accent,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (_voice.transcript.isNotEmpty && active) ...[
+                    const SizedBox(height: 8),
+                    Text(_voice.transcript),
+                  ],
+                  Wrap(
+                    children: [
+                      if (active)
+                        TextButton(
+                          onPressed: _cancelVoice,
+                          child: const Text('取消语音'),
+                        ),
+                      if (phase == VoicePhase.error)
+                        TextButton(
+                          onPressed: () => _startVoice(),
+                          child: const Text('重试'),
+                        ),
+                      if (phase == VoicePhase.error && !_voice.systemMode)
+                        TextButton(
+                          onPressed: _systemVoice,
+                          child: const Text('用系统识别'),
+                        ),
+                      TextButton(
+                        onPressed: () {
+                          _cancelVoice();
+                          _focus.requestFocus();
+                        },
+                        child: const Text('改用键盘'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
+          ),
+          const SizedBox(height: 12),
         ],
-      ),
+        if (!active && parsed != null) ...[
+          _row(
+            '金额 · ${parsed.direction.label}',
+            Money.format(parsed.amountCents),
+            _editAmount,
+          ),
+          const Divider(),
+          _row('分类', parsed.category, _editCategory),
+          const Divider(),
+          _row(
+            parsed.accountWasExplicit ? '账户' : '账户 · 默认',
+            parsed.account,
+            _editAccount,
+          ),
+          const Divider(),
+          _row(
+            parsed.dateWasExplicit ? '日期' : '日期 · 默认',
+            dayLabel(parsed.occurredAt),
+            _editDate,
+          ),
+          Wrap(
+            spacing: 12,
+            children: [
+              TextButton(
+                onPressed: () async {
+                  final direction = parsed.direction == EntryDirection.expense
+                      ? EntryDirection.income
+                      : EntryDirection.expense;
+                  final pool = direction == EntryDirection.expense
+                      ? expenseCategories
+                      : incomeCategories;
+                  setState(
+                    () => _parsed = parsed.copyWith(
+                      direction: direction,
+                      category: pool.first.name,
+                    ),
+                  );
+                },
+                child: Text(
+                  '改为${parsed.direction == EntryDirection.expense ? '收入' : '支出'}',
+                ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  final note = await _editText('备注', parsed.note);
+                  if (note != null && mounted) {
+                    setState(() => _parsed = parsed.copyWith(note: note));
+                  }
+                },
+                child: Text(parsed.note.isEmpty ? '补充备注' : '修改备注'),
+              ),
+            ],
+          ),
+        ],
+        if (!active && parsed == null && !empty)
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: () => _focus.requestFocus(),
+                child: const Text('核对原文：每次只记一个金额'),
+              ),
+              TextButton(onPressed: _editAmount, child: const Text('补金额')),
+            ],
+          ),
+        if (_ownsSession && phase == VoicePhase.review && !_voice.isFinal)
+          Text(
+            '结果尚未完整确认，请核对',
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+        if (_saveError != null)
+          Text(_saveError!, style: TextStyle(color: AppColors.expense)),
+        const SizedBox(height: 12),
+        Tooltip(
+          message: '记下',
+          child: FilledButton(
+            key: const Key('quick-save'),
+            onPressed: parsed == null || active ? null : _submit,
+            child: Text(
+              parsed == null
+                  ? '保存'
+                  : '保存${parsed.direction.label} ${Money.format(parsed.amountCents)}',
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -221,8 +221,7 @@ class _EntryFormState extends State<EntryForm> {
 
   @override
   Widget build(BuildContext context) {
-    final isExpense = _direction == EntryDirection.expense;
-    final accent = isExpense ? AppColors.expense : AppColors.income;
+    final accent = AppColors.accent;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return Container(
@@ -230,7 +229,7 @@ class _EntryFormState extends State<EntryForm> {
         color: AppColors.card,
         borderRadius: widget.embedded
             ? BorderRadius.zero
-            : const BorderRadius.vertical(top: Radius.circular(26)),
+            : const BorderRadius.vertical(top: Radius.circular(16)),
         border: widget.embedded ? null : Border.all(color: AppColors.line),
       ),
       clipBehavior: Clip.antiAlias,
@@ -244,7 +243,7 @@ class _EntryFormState extends State<EntryForm> {
               height: 4,
               decoration: BoxDecoration(
                 color: AppColors.lineStrong,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
             Padding(
@@ -258,14 +257,6 @@ class _EntryFormState extends State<EntryForm> {
                         Text(
                           _editing ? '编辑账目' : '记一笔',
                           style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _editing ? '改完直接保存' : '金额、分类、日期都可以改',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.muted,
-                          ),
                         ),
                       ],
                     ),
@@ -282,9 +273,9 @@ class _EntryFormState extends State<EntryForm> {
           Flexible(
             child: SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
-                24,
+                20,
                 10,
-                24,
+                20,
                 20 + (bottomInset > 0 ? 0 : 8),
               ),
               child: Column(
@@ -342,11 +333,7 @@ class _EntryFormState extends State<EntryForm> {
                             contentPadding: EdgeInsets.zero,
                             isDense: true,
                           ),
-                          onChanged: (_) {
-                            if (_amountError != null) {
-                              setState(() => _amountError = null);
-                            }
-                          },
+                          onChanged: (_) => setState(() => _amountError = null),
                           onSubmitted: (_) => _save(),
                         ),
                       ),
@@ -413,15 +400,15 @@ class _EntryFormState extends State<EntryForm> {
                   const SizedBox(height: 22),
                   InkWell(
                     onTap: _pickDate,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(8),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.input,
-                        borderRadius: BorderRadius.circular(12),
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: AppColors.line),
                       ),
                       child: Row(
@@ -432,14 +419,15 @@ class _EntryFormState extends State<EntryForm> {
                             color: AppColors.muted,
                           ),
                           const SizedBox(width: 10),
-                          Text(
-                            '${fullDayLabel(_date)}  ${timeLabel(_date)}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
+                          Expanded(
+                            child: Text(
+                              '${fullDayLabel(_date)}  ${timeLabel(_date)}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
-                          const Spacer(),
                           Icon(
                             Icons.chevron_right_rounded,
                             size: 18,
@@ -499,7 +487,10 @@ class _EntryFormState extends State<EntryForm> {
             child: SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: _save,
+                onPressed:
+                    (Money.tryParseToCents(_amountController.text) ?? 0) > 0
+                    ? _save
+                    : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: accent,
                   minimumSize: const Size(0, 52),
@@ -526,32 +517,23 @@ class _DirectionToggle extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: AppColors.paperDeep,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
           for (final direction in EntryDirection.values)
             Expanded(
-              child: GestureDetector(
+              child: InkWell(
                 onTap: () => onChanged(direction),
-                behavior: HitTestBehavior.opaque,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   decoration: BoxDecoration(
                     color: value == direction
                         ? AppColors.card
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: value == direction
-                        ? const [
-                            BoxShadow(
-                              color: Color(0x0F201C14),
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
-                            ),
-                          ]
-                        : null,
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -562,9 +544,7 @@ class _DirectionToggle extends StatelessWidget {
                             : Icons.arrow_downward_rounded,
                         size: 15,
                         color: value == direction
-                            ? (direction == EntryDirection.expense
-                                  ? AppColors.expense
-                                  : AppColors.income)
+                            ? AppColors.accent
                             : AppColors.muted,
                       ),
                       const SizedBox(width: 6),
@@ -608,7 +588,24 @@ class _CategoryGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth < 360 ? 3 : 4;
+        final scaler = MediaQuery.textScalerOf(context);
+        var widest = 0.0;
+        for (final category in categories) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: category.name,
+              style: const TextStyle(fontSize: 13),
+            ),
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+          )..layout();
+          if (painter.width > widest) widest = painter.width;
+        }
+        final columns =
+            scaler.scale(13) > 17 ||
+                (constraints.maxWidth - 24) / 4 < widest + 16
+            ? 3
+            : 4;
         final spacing = 8.0;
         final width =
             (constraints.maxWidth - spacing * (columns - 1)) / columns;
@@ -619,46 +616,53 @@ class _CategoryGrid extends StatelessWidget {
             for (final category in categories)
               SizedBox(
                 width: width,
-                child: InkWell(
-                  onTap: () => onSelected(category.name),
-                  borderRadius: BorderRadius.circular(12),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      color: selected == category.name
-                          ? accent.withValues(alpha: 0.1)
-                          : AppColors.input,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
+                child: Semantics(
+                  selected: selected == category.name,
+                  button: true,
+                  child: InkWell(
+                    onTap: () => onSelected(category.name),
+                    borderRadius: BorderRadius.circular(8),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      constraints: const BoxConstraints(minHeight: 72),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
                         color: selected == category.name
-                            ? accent.withValues(alpha: 0.55)
-                            : AppColors.line,
-                      ),
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          category.icon,
-                          size: 18,
+                            ? accent.withValues(alpha: 0.1)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
                           color: selected == category.name
-                              ? accent
-                              : category.color,
+                              ? accent.withValues(alpha: 0.55)
+                              : Colors.transparent,
                         ),
-                        const SizedBox(height: 5),
-                        Text(
-                          category.name,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: selected == category.name
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            selected == category.name
+                                ? Icons.check_rounded
+                                : category.icon,
+                            size: 22,
                             color: selected == category.name
                                 ? accent
                                 : AppColors.ink,
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 5),
+                          Text(
+                            category.name,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: selected == category.name
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: selected == category.name
+                                  ? accent
+                                  : AppColors.ink,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -687,12 +691,13 @@ class _ChoicePill extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
         decoration: BoxDecoration(
           color: selected ? accent.withValues(alpha: 0.1) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: selected ? accent.withValues(alpha: 0.6) : AppColors.line,
           ),

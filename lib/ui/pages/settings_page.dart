@@ -164,7 +164,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(
                 '开启后每月 1 号自动生成一笔“工资”收入；关闭后不再新增，已生成的收入不会删除。',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   height: 1.55,
                   color: AppColors.muted,
                 ),
@@ -217,7 +217,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               SizedBox(height: 10),
               Text(
-                '所以用官方导出文件导入；数据只在本机，不上传。',
+                '可以从微信或支付宝导出官方账单文件，再导入本账本。',
                 style: TextStyle(fontSize: 13, height: 1.65),
               ),
             ],
@@ -233,16 +233,35 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  void _showPrivacy() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('隐私与数据'),
+        content: const SingleChildScrollView(
+          child: Text(
+            '账目和导入文件在本机处理，账本保存在这台设备。卸载或清除应用数据可能丢失账目，建议定期导出备份。\n\n'
+            '语音输入使用设备提供的识别服务。本机识别是否可用取决于设备和语言包；选择系统识别时，服务可能联网处理音频，请留意录音时显示的识别模式。\n\n'
+            '导出的文件由你选择保存位置，请自行保管，分享后接收方可以读取其中的账目。',
+            style: TextStyle(fontSize: 14, height: 1.6),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
     return PageScrollBody(
       children: [
-        const PageHeader(
-          kicker: 'Settings',
-          title: '设置',
-          subtitle: '账本和数据都在本机。',
-        ),
+        const PageHeader(title: '设置'),
         const SizedBox(height: 22),
         SectionCard(
           padding: EdgeInsets.zero,
@@ -298,7 +317,6 @@ class _SettingsPageState extends State<SettingsPage> {
               _SettingRow(
                 icon: Icons.sync_disabled_rounded,
                 title: '为什么不能实时同步？',
-                subtitle: '看清楚边界，不抱错误期待',
                 onTap: _showSyncExplanation,
               ),
             ],
@@ -318,7 +336,6 @@ class _SettingsPageState extends State<SettingsPage> {
               _SettingRow(
                 icon: Icons.delete_outline_rounded,
                 title: '清空所有账目',
-                subtitle: '不影响分类词典和 App 本身',
                 destructive: true,
                 onTap: _clearAll,
               ),
@@ -330,19 +347,9 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: EdgeInsets.zero,
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
-            title: '简账 1.5.1',
-            subtitle: '本地优先，不上传、不联网',
-          ),
-        ),
-        const SizedBox(height: 24),
-        Center(
-          child: Text(
-            'JIANZHANG · MADE FOR ONE PERSON',
-            style: TextStyle(
-              fontSize: 9.5,
-              letterSpacing: 1.4,
-              color: AppColors.faint,
-            ),
+            title: '隐私与数据',
+            subtitle: '简账 1.6.0',
+            onTap: _showPrivacy,
           ),
         ),
       ],
@@ -354,7 +361,7 @@ class _SettingRow extends StatelessWidget {
   const _SettingRow({
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     this.onTap,
     this.trailing,
     this.destructive = false,
@@ -362,7 +369,7 @@ class _SettingRow extends StatelessWidget {
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final VoidCallback? onTap;
   final Widget? trailing;
   final bool destructive;
@@ -372,7 +379,7 @@ class _SettingRow extends StatelessWidget {
     final color = destructive ? AppColors.expense : AppColors.ink;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(8),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
         child: Row(
@@ -384,7 +391,7 @@ class _SettingRow extends StatelessWidget {
                 color: destructive
                     ? AppColors.expenseSoft
                     : AppColors.paperDeep,
-                borderRadius: BorderRadius.circular(11),
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(
                 icon,
@@ -405,17 +412,19 @@ class _SettingRow extends StatelessWidget {
                       color: color,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.muted,
-                      height: 1.4,
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                        height: 1.4,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

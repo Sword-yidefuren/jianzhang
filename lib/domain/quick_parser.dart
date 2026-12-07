@@ -1,6 +1,7 @@
 import '../core/dates.dart';
 import '../core/money.dart';
 import 'categories.dart';
+import 'spoken_money.dart';
 
 class ParsedEntry {
   const ParsedEntry({
@@ -13,6 +14,8 @@ class ParsedEntry {
     required this.note,
     required this.occurredAt,
     required this.categoryMatched,
+    this.dateWasExplicit = false,
+    this.accountWasExplicit = false,
   });
 
   final String raw;
@@ -24,6 +27,30 @@ class ParsedEntry {
   final String note;
   final DateTime occurredAt;
   final bool categoryMatched;
+  final bool dateWasExplicit;
+  final bool accountWasExplicit;
+
+  ParsedEntry copyWith({
+    int? amountCents,
+    EntryDirection? direction,
+    String? category,
+    String? account,
+    String? merchant,
+    String? note,
+    DateTime? occurredAt,
+  }) => ParsedEntry(
+    raw: raw,
+    amountCents: amountCents ?? this.amountCents,
+    direction: direction ?? this.direction,
+    category: category ?? this.category,
+    account: account ?? this.account,
+    merchant: merchant ?? this.merchant,
+    note: note ?? this.note,
+    occurredAt: occurredAt ?? this.occurredAt,
+    categoryMatched: categoryMatched,
+    dateWasExplicit: occurredAt != null || dateWasExplicit,
+    accountWasExplicit: account != null || accountWasExplicit,
+  );
 
   String get preview =>
       '${direction.label} · $category · ${Money.format(amountCents)} · $account';
@@ -249,6 +276,8 @@ class QuickParser {
       note: '',
       occurredAt: occurredAt,
       categoryMatched: category.name != '其他',
+      dateWasExplicit: hasExplicitDate,
+      accountWasExplicit: accountMatch != null,
     );
   }
 
@@ -258,7 +287,7 @@ class QuickParser {
     for (var i = 0; i < fullWidthDigits.length; i++) {
       text = text.replaceAll(fullWidthDigits[i], '$i');
     }
-    return text
+    return normalizeSpokenMoney(text)
         .replaceAll('．', '.')
         .replaceAll('＋', '+')
         .replaceAll('－', '-')
@@ -319,6 +348,10 @@ class QuickParser {
       if (cents == null || cents <= 0) continue;
 
       final after = text.substring(match.end).trimLeft();
+      // Reject a truncated prefix such as 1.23 from the invalid amount 1.234.
+      final digits = match.group(2)!;
+      final numericEnd = match.start + raw.indexOf(digits) + digits.length;
+      if (RegExp(r'^[\d.]').hasMatch(text.substring(numericEnd))) continue;
       if (RegExp(r'^(个|人|杯|份|次|天|年|月|日|号|点|折|%|％)').hasMatch(after)) {
         continue;
       }
@@ -339,7 +372,8 @@ class QuickParser {
         ),
       );
     }
-    if (matches.isEmpty) return null;
+    // Multiple candidate amounts are ambiguous; never silently choose the larger.
+    if (matches.length != 1) return null;
     matches.sort((a, b) {
       final byScore = b.score.compareTo(a.score);
       if (byScore != 0) return byScore;

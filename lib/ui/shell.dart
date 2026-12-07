@@ -131,18 +131,18 @@ class _AddButton extends StatelessWidget {
       message: '记一笔',
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(99),
+        borderRadius: BorderRadius.circular(8),
         child: Container(
-          width: 44,
-          height: 44,
+          width: 48,
+          height: 48,
           decoration: BoxDecoration(
-            color: AppColors.panel,
-            shape: BoxShape.circle,
+            color: AppColors.accent,
+            borderRadius: BorderRadius.circular(16),
           ),
-          child: const Icon(
+          child: Icon(
             Icons.add_rounded,
             size: 25,
-            color: Color(0xFFF7F2E7),
+            color: AppColors.onPanel,
           ),
         ),
       ),
@@ -165,7 +165,7 @@ class _BottomTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.ink : AppColors.muted;
+    final color = selected ? AppColors.accent : AppColors.muted;
     return InkWell(
       onTap: onTap,
       child: Column(
@@ -227,13 +227,13 @@ class _Sidebar extends StatelessWidget {
                     height: 42,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: AppColors.panel,
-                      borderRadius: BorderRadius.circular(13),
+                      color: AppColors.accent,
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
+                    child: Text(
                       '简',
                       style: TextStyle(
-                        color: Color(0xFFF7F2E7),
+                        color: AppColors.onPanel,
                         fontSize: 21,
                         fontWeight: FontWeight.w600,
                       ),
@@ -249,15 +249,6 @@ class _Sidebar extends StatelessWidget {
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        'LOCAL LEDGER',
-                        style: TextStyle(
-                          fontSize: 8.5,
-                          letterSpacing: 1.7,
-                          color: AppColors.muted,
                         ),
                       ),
                     ],
@@ -277,21 +268,21 @@ class _Sidebar extends StatelessWidget {
               const Spacer(),
               InkWell(
                 onTap: onNewEntry,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(8),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   decoration: BoxDecoration(
-                    color: AppColors.panel,
-                    borderRadius: BorderRadius.circular(14),
+                    color: AppColors.accent,
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
                         Icons.add_rounded,
                         size: 18,
-                        color: Color(0xFFF7F2E7),
+                        color: AppColors.onPanel,
                       ),
                       SizedBox(width: 5),
                       Text(
@@ -299,7 +290,7 @@ class _Sidebar extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFFF7F2E7),
+                          color: AppColors.onPanel,
                         ),
                       ),
                     ],
@@ -312,7 +303,7 @@ class _Sidebar extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: AppColors.card.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: AppColors.line),
                 ),
                 child: Column(
@@ -344,15 +335,6 @@ class _Sidebar extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '数据只在这台设备上，不上传、不联网。',
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        height: 1.45,
-                        color: AppColors.faint,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -381,13 +363,13 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         decoration: BoxDecoration(
           color: selected ? AppColors.card : Colors.transparent,
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: selected ? AppColors.line : Colors.transparent,
           ),

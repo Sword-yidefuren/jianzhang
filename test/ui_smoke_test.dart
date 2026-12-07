@@ -62,23 +62,23 @@ void main() {
     final controller = _controller();
     await _pumpApp(tester, controller, size: const Size(1280, 820));
 
-    expect(find.text('本月概览'), findsOneWidget);
-    expect(find.textContaining('最大头是居住'), findsOneWidget);
+    expect(find.text('本月支出'), findsOneWidget);
+    expect(find.textContaining('居住占支出'), findsOneWidget);
     _expectNoLayoutError(tester);
 
     await tester.tap(find.text('统计').first);
     await tester.pumpAndSettle();
-    expect(find.text('INSIGHTS'), findsOneWidget);
+    expect(find.text('本月支出'), findsOneWidget);
     _expectNoLayoutError(tester);
 
     await tester.tap(find.text('存钱').first);
     await tester.pumpAndSettle();
-    expect(find.text('SAVINGS'), findsOneWidget);
+    expect(find.text('本月目标'), findsOneWidget);
     _expectNoLayoutError(tester);
 
     await tester.tap(find.text('设置').first);
     await tester.pumpAndSettle();
-    expect(find.text('SETTINGS'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
     _expectNoLayoutError(tester);
   });
 
@@ -86,23 +86,23 @@ void main() {
     final controller = _controller();
     await _pumpApp(tester, controller, size: const Size(430, 900));
 
-    expect(find.text('本月概览'), findsOneWidget);
+    expect(find.text('本月支出'), findsOneWidget);
     expect(find.byKey(const Key('add-entry')), findsOneWidget);
     _expectNoLayoutError(tester);
 
     await tester.tap(find.text('统计'));
     await tester.pumpAndSettle();
-    expect(find.text('INSIGHTS'), findsOneWidget);
+    expect(find.text('本月支出'), findsOneWidget);
     _expectNoLayoutError(tester);
 
     await tester.tap(find.text('存钱'));
     await tester.pumpAndSettle();
-    expect(find.text('SAVINGS'), findsOneWidget);
+    expect(find.text('本月目标'), findsOneWidget);
     _expectNoLayoutError(tester);
 
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
-    expect(find.text('SETTINGS'), findsOneWidget);
+    expect(find.text('外观'), findsOneWidget);
     _expectNoLayoutError(tester);
   });
 
@@ -112,12 +112,12 @@ void main() {
     controller.setSavingsSlogan('存够钱买手机');
     await _pumpApp(tester, controller, size: const Size(430, 900));
 
-    expect(find.textContaining('离目标还差'), findsOneWidget);
+    expect(find.textContaining('目标 ¥'), findsOneWidget);
     _expectNoLayoutError(tester);
 
     await tester.tap(find.text('存钱'));
     await tester.pumpAndSettle();
-    expect(find.text('SAVINGS'), findsOneWidget);
+    expect(find.text('本月目标'), findsOneWidget);
     expect(find.text('存够钱买手机'), findsOneWidget);
     expect(find.text('存钱目标'), findsOneWidget);
     expect(find.text('本月目标'), findsOneWidget);
@@ -131,7 +131,7 @@ void main() {
     await tester.tap(find.byKey(const Key('add-entry')));
     await tester.pumpAndSettle();
     expect(find.text('记一笔'), findsOneWidget);
-    expect(find.text('简单记'), findsOneWidget);
+    expect(find.text('一句话'), findsOneWidget);
     expect(find.text('详细记'), findsOneWidget);
 
     final entryField = find.descendant(
@@ -166,7 +166,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('详细记'));
     await tester.pumpAndSettle();
-    expect(find.text('选择分类'), findsOneWidget);
+    expect(find.text('分类 · 1/3'), findsOneWidget);
     expect(controller.lastEntryMode, 'detailed');
     _expectNoLayoutError(tester);
 
@@ -174,7 +174,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-entry')));
     await tester.pumpAndSettle();
-    expect(find.text('选择分类'), findsOneWidget);
+    expect(find.text('分类 · 1/3'), findsOneWidget);
     expect(find.text('详细记'), findsOneWidget);
     await tester.tap(find.byTooltip('关闭'));
     await tester.pumpAndSettle();
@@ -191,17 +191,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('餐饮'));
     await tester.pumpAndSettle();
-    expect(find.text('输入金额'), findsOneWidget);
+    expect(find.text('金额 · 2/3'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('key-1')));
     await tester.tap(find.byKey(const ValueKey('key-2')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('确定'));
+    await tester.tap(find.text('确定金额'));
     await tester.pumpAndSettle();
-    expect(find.text('补充信息'), findsOneWidget);
+    expect(find.text('补充 · 3/3'), findsOneWidget);
     expect(find.text('¥12'), findsOneWidget);
 
-    await tester.tap(find.text('保存 支出'));
+    await tester.tap(find.text('保存支出 ¥12'));
     await tester.pumpAndSettle();
     expect(controller.totalCount, 1);
     expect(controller.recentEntries.first.amountCents, 1200);

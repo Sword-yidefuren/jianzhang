@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
@@ -25,7 +26,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
 
   var _step = 0;
   var _direction = EntryDirection.expense;
-  var _category = '餐饮';
+  String? _category;
   var _account = '微信';
   var _amount = '';
   var _date = DateTime.now();
@@ -36,9 +37,9 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
       ? expenseCategories
       : incomeCategories;
 
-  Color get _accent => _direction == EntryDirection.expense
-      ? AppColors.expense
-      : AppColors.income;
+  Color get _accent => AppColors.accent;
+
+  bool get _validAmount => (Money.tryParseToCents(_amount) ?? 0) > 0;
 
   @override
   void dispose() {
@@ -50,12 +51,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
   void _setDirection(EntryDirection direction) {
     setState(() {
       _direction = direction;
-      _category =
-          (direction == EntryDirection.expense
-                  ? expenseCategories
-                  : incomeCategories)
-              .first
-              .name;
+      _category = null;
     });
   }
 
@@ -120,7 +116,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
       occurredAt: _date,
       direction: _direction,
       amountCents: cents,
-      category: _category,
+      category: _category!,
       account: _account,
       merchant: _merchant.text,
       note: _note.text,
@@ -130,28 +126,70 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const SizedBox(height: 4),
-        _StepBar(
-          step: _step,
-          onBack: _step == 0
-              ? null
-              : () {
-                  setState(() => _step--);
-                },
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-            child: switch (_step) {
-              0 => _buildCategory(),
-              1 => _buildAmount(),
-              _ => _buildDetails(),
-            },
+    return Focus(
+      onKeyEvent: (node, event) {
+        if (_step != 1 || event is! KeyDownEvent) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.backspace) {
+          _backspace();
+        } else if (key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter) {
+          if (_validAmount) _amountNext();
+        } else if (event.character != null &&
+            RegExp(r'^[0-9.]$').hasMatch(event.character!)) {
+          _append(event.character!);
+        } else {
+          return KeyEventResult.ignored;
+        }
+        return KeyEventResult.handled;
+      },
+      autofocus: true,
+      child: Column(
+        children: [
+          _StepBar(
+            step: _step,
+            onBack: _step == 0 ? null : () => setState(() => _step--),
           ),
-        ),
-      ],
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: switch (_step) {
+                0 => _buildCategory(),
+                1 => _buildAmount(),
+                _ => _buildDetails(),
+              },
+            ),
+          ),
+          if (_step > 0)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: !_validAmount
+                        ? null
+                        : _step == 1
+                        ? _amountNext
+                        : _save,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _accent,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    child: Text(
+                      _step == 1
+                          ? '确定金额'
+                          : '保存${_direction.label} ${Money.format(Money.tryParseToCents(_amount) ?? 0)}',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -160,28 +198,46 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _DirectionPicker(value: _direction, onChanged: _setDirection),
-        const SizedBox(height: 20),
-        const Text(
-          '选一个分类',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final category in _categories)
-              _CategoryButton(
-                category: category,
-                selected: _category == category.name,
-                onTap: () {
-                  setState(() {
-                    _category = category.name;
-                    _step = 1;
-                  });
-                },
-              ),
-          ],
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final scaler = MediaQuery.textScalerOf(context);
+            var widest = 0.0;
+            for (final category in _categories) {
+              final painter = TextPainter(
+                text: TextSpan(
+                  text: category.name,
+                  style: const TextStyle(fontSize: 13),
+                ),
+                textDirection: Directionality.of(context),
+                textScaler: scaler,
+              )..layout();
+              if (painter.width > widest) widest = painter.width;
+            }
+            final fourWidth = (constraints.maxWidth - 24) / 4;
+            final columns = scaler.scale(13) > 17 || fourWidth < widest + 16
+                ? 3
+                : 4;
+            final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final category in _categories)
+                  SizedBox(
+                    width: width,
+                    child: _CategoryButton(
+                      category: category,
+                      selected: _category == category.name,
+                      onTap: () => setState(() {
+                        _category = category.name;
+                        _step = 1;
+                      }),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -193,14 +249,14 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
       children: [
         _SummaryLine(
           direction: _direction,
-          category: _category,
+          category: _category!,
           accent: _accent,
         ),
         const SizedBox(height: 24),
         Text(
           '金额',
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             letterSpacing: 1.2,
             color: AppColors.muted,
           ),
@@ -214,7 +270,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
             Expanded(
               child: Text(
                 _amount.isEmpty ? '0' : _amount,
-                style: AppTheme.numeric(size: 48, color: _accent),
+                style: AppTheme.numeric(size: 40, color: _accent),
               ),
             ),
           ],
@@ -224,15 +280,6 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
           onDigit: _append,
           onDot: () => _append('.'),
           onBackspace: _backspace,
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: _amountNext,
-            style: FilledButton.styleFrom(backgroundColor: _accent),
-            child: const Text('确定'),
-          ),
         ),
       ],
     );
@@ -245,7 +292,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
       children: [
         _SummaryLine(
           direction: _direction,
-          category: _category,
+          category: _category!,
           accent: _accent,
           amountCents: cents,
         ),
@@ -253,7 +300,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
         Text(
           '账户',
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             letterSpacing: 1.2,
             color: AppColors.muted,
           ),
@@ -275,12 +322,12 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
         const SizedBox(height: 18),
         InkWell(
           onTap: _pickDate,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: AppColors.input,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(color: AppColors.line),
             ),
             child: Row(
@@ -291,14 +338,15 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
                   color: AppColors.muted,
                 ),
                 const SizedBox(width: 10),
-                Text(
-                  '${fullDayLabel(_date)}  ${timeLabel(_date)}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+                Expanded(
+                  child: Text(
+                    '${fullDayLabel(_date)}  ${timeLabel(_date)}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-                const Spacer(),
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
@@ -327,15 +375,6 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
             hintText: '补充一点信息',
           ),
         ),
-        const SizedBox(height: 18),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: _save,
-            style: FilledButton.styleFrom(backgroundColor: _accent),
-            child: Text('保存 ${_direction.label}'),
-          ),
-        ),
       ],
     );
   }
@@ -354,28 +393,21 @@ class _StepBar extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 34,
+            width: 48,
             child: onBack == null
                 ? null
                 : IconButton(
                     onPressed: onBack,
                     padding: EdgeInsets.zero,
+                    tooltip: '返回上一步',
                     icon: const Icon(Icons.arrow_back_rounded, size: 20),
                   ),
           ),
           Expanded(
             child: Text(
-              ['选择分类', '输入金额', '补充信息'][step],
+              ['分类 · 1/3', '金额 · 2/3', '补充 · 3/3'][step],
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ),
-          SizedBox(
-            width: 34,
-            child: Text(
-              '${step + 1}/3',
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 10.5, color: AppColors.faint),
             ),
           ),
         ],
@@ -396,23 +428,23 @@ class _DirectionPicker extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: AppColors.paperDeep,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
           for (final direction in EntryDirection.values)
             Expanded(
-              child: GestureDetector(
+              child: InkWell(
                 onTap: () => onChanged(direction),
-                behavior: HitTestBehavior.opaque,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   decoration: BoxDecoration(
                     color: value == direction
                         ? AppColors.card
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     direction.label,
@@ -421,9 +453,7 @@ class _DirectionPicker extends StatelessWidget {
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: value == direction
-                          ? (direction == EntryDirection.expense
-                                ? AppColors.expense
-                                : AppColors.income)
+                          ? AppColors.accent
                           : AppColors.muted,
                     ),
                   ),
@@ -436,7 +466,7 @@ class _DirectionPicker extends StatelessWidget {
   }
 }
 
-class _CategoryButton extends StatelessWidget {
+class _CategoryButton extends StatefulWidget {
   const _CategoryButton({
     required this.category,
     required this.selected,
@@ -448,37 +478,60 @@ class _CategoryButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_CategoryButton> createState() => _CategoryButtonState();
+}
+
+class _CategoryButtonState extends State<_CategoryButton> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 84,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(13),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: selected
-                ? category.color.withValues(alpha: 0.16)
-                : AppColors.card,
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(
-              color: selected ? category.color : AppColors.line,
-            ),
+    final selected = widget.selected;
+    final category = widget.category;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: category.name,
+      child: Material(
+        color: selected ? AppColors.accentSoft : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: _focused ? AppColors.accent : Colors.transparent,
+            width: 2,
           ),
-          child: Column(
-            children: [
-              Icon(category.icon, size: 20, color: category.color),
-              const SizedBox(height: 5),
-              Text(
-                category.name,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: AppColors.ink,
-                ),
+        ),
+        child: InkWell(
+          onTap: widget.onTap,
+          onFocusChange: (focused) => setState(() => _focused = focused),
+          borderRadius: BorderRadius.circular(8),
+          hoverColor: AppColors.accent.withValues(alpha: 0.06),
+          focusColor: AppColors.accent.withValues(alpha: 0.16),
+          highlightColor: AppColors.accent.withValues(alpha: 0.12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 72),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    selected ? Icons.check_rounded : category.icon,
+                    size: 22,
+                    color: selected ? AppColors.accent : AppColors.ink,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    category.name,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -500,20 +553,26 @@ class _Keypad extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0'];
-    return GridView.count(
-      crossAxisCount: 3,
+    return GridView(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        mainAxisExtent: 48,
+      ),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      childAspectRatio: 2.1,
       children: [
         for (final key in keys)
           _KeyButton(
             label: key,
             onTap: key == '.' ? onDot : () => onDigit(key),
           ),
-        _KeyButton(icon: Icons.backspace_outlined, onTap: onBackspace),
+        _KeyButton(
+          label: '删除',
+          icon: Icons.backspace_outlined,
+          onTap: onBackspace,
+        ),
       ],
     );
   }
@@ -531,20 +590,24 @@ class _KeyButton extends StatelessWidget {
     return InkWell(
       key: label == null ? null : ValueKey('key-$label'),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        alignment: Alignment.center,
+      borderRadius: BorderRadius.circular(8),
+      child: Ink(
         decoration: BoxDecoration(
           color: AppColors.card,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: AppColors.line),
         ),
-        child: icon != null
-            ? Icon(icon, size: 20, color: AppColors.muted)
-            : Text(
-                label!,
-                style: AppTheme.numeric(size: 22, color: AppColors.ink),
-              ),
+        child: Center(
+          child: icon != null
+              ? Semantics(
+                  label: '删除一位',
+                  child: Icon(icon, size: 20, color: AppColors.muted),
+                )
+              : Text(
+                  label!,
+                  style: AppTheme.numeric(size: 22, color: AppColors.ink),
+                ),
+        ),
       ),
     );
   }
@@ -567,19 +630,20 @@ class _ChoicePill extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
         decoration: BoxDecoration(
           color: selected ? accent.withValues(alpha: 0.12) : AppColors.card,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(color: selected ? accent : AppColors.line),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             color: selected ? accent : AppColors.muted,
           ),
@@ -610,12 +674,12 @@ class _SummaryLine extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
             color: accent.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
             direction.label,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: accent,
             ),
