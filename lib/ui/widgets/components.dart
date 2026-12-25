@@ -196,12 +196,14 @@ class EntryTile extends StatelessWidget {
     this.onTap,
     this.showDate = false,
     this.dense = false,
+    this.hideAmount = false,
   });
 
   final LedgerEntry entry;
   final VoidCallback? onTap;
   final bool showDate;
   final bool dense;
+  final bool hideAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -233,11 +235,14 @@ class EntryTile extends StatelessWidget {
         ],
       ],
     );
+    final amountLabel = hideAmount
+        ? '••••'
+        : '${isExpense ? '−' : '+'}${Money.format(entry.amountCents)}';
     final amount = Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Text(
-          '${isExpense ? '−' : '+'}${Money.format(entry.amountCents)}',
+          amountLabel,
           style: AppTheme.numeric(
             size: dense ? 16 : 18,
             color: isExpense ? AppColors.ink : AppColors.income,
@@ -260,7 +265,7 @@ class EntryTile extends StatelessWidget {
           builder: (context, constraints) {
             final amountText = TextPainter(
               text: TextSpan(
-                text: '${isExpense ? '−' : '+'}${Money.format(entry.amountCents)}',
+                text: amountLabel,
                 style: AppTheme.numeric(size: dense ? 16 : 18, letterSpacing: -0.3),
               ),
               textScaler: MediaQuery.textScalerOf(context),

@@ -282,7 +282,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 icon: Icons.account_balance_wallet_outlined,
                 title: '固定月收入',
                 subtitle: controller.salaryEnabled
-                    ? '每月 1 号自动计入 ${Money.format(controller.salaryCents)}'
+                    ? '每月 1 号自动计入 ${controller.amountsHidden ? '••••' : Money.format(controller.salaryCents)}'
                     : '未开启，收入手动记录',
                 onTap: _editSalary,
               ),
@@ -348,7 +348,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
             title: '隐私与数据',
-            subtitle: '简账 1.6.0',
+            subtitle: '简账 1.7.0',
             onTap: _showPrivacy,
           ),
         ),

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>简账 · 图标候选预览</title>
+<style>
+  :root {
+    --bg: #f4f3ee;
+    --card: #f9f9f5;
+    --deep: #eaece5;
+    --ink: #202520;
+    --muted: #62685f;
+    --line: #dce0d7;
+    --accent: #28614f;
+    --accent-soft: #e0eae2;
+    --seal: #a83228;
+    --radius: 22%;
+  }
+  body.dark {
+    --bg: #18201c;
+    --card: #202923;
+    --deep: #26312a;
+    --ink: #f4f3ee;
+    --muted: #aeb6ab;
+    --line: #354138;
+    --accent: #98c8ae;
+    --accent-soft: #263c30;
+    --seal: #d66b61;
+  }
+  body.mask-circle { --radius: 50%; }
+  body.mask-squircle { --radius: 26%; }
+  body.mask-rounded { --radius: 18%; }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    transition: background .2s, color .2s;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 28px;
+  }
+  h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.3px; }
+  .sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    appearance: none;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  button.active {
+    background: var(--accent);
+    color: var(--bg);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  h2 {
+    margin: 30px 0 6px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .lead { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 18px 14px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .tag {
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--deep);
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+  }
+  .icon-box {
+    width: 104px;
+    height: 104px;
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: 0 10px 24px rgba(0,0,0,.12);
+    flex-shrink: 0;
+  }
+  .icon-box.small {
+    width: 54px;
+    height: 54px;
+    box-shadow: 0 4px 10px rgba(0,0,0,.10);
+  }
+  .icon-box svg { width: 100%; height: 100%; display: block; }
+  .desktop-row {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .name { margin: 12px 0 3px; font-size: 14px; font-weight: 650; }
+  .desc { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+  .fab-stage {
+    width: 100%;
+    height: 82px;
+    border-radius: 14px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    margin-bottom: 12px;
+  }
+  .fab-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(40,97,79,.22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    box-shadow: 0 6px 14px rgba(40,97,79,.14);
+  }
+  body.dark .fab-btn {
+    border-color: rgba(152,200,174,.28);
+    box-shadow: 0 6px 14px rgba(0,0,0,.36);
+  }
+  .empty-mini {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .empty-mini .icon-tile {
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .empty-mini span { font-size: 12px; font-weight: 600; color: var(--ink); }
+
+  .desktop-mock {
+    margin-top: 22px;
+    padding: 18px 16px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #274036 0%, #1c2c26 55%, #34443c 100%);
+    color: #f4f3ee;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-around;
+    gap: 16px;
+  }
+  .desk-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; }
+</style>
+</head>
+<body class="mask-squircle">
+<div class="wrap">
+  <header>
+    <div>
+      <h1>简账 · 图标候选预览</h1>
+      <p class="sub">挑选你喜欢的应用图标（A–D）和小助手图标（1–4），选定后我立即生成全尺寸图标并打 1.7.0 包</p>
+    </div>
+    <div class="controls">
+      <button id="themeBtn" onclick="toggleTheme()">深色预览</button>
+      <button class="active" data-mask="mask-squircle" onclick="setMask(this)">圆角矩形</button>
+      <button data-mask="mask-rounded" onclick="setMask(this)">Android 方圆</button>
+      <button data-mask="mask-circle" onclick="setMask(this)">圆形裁切</button>
+    </div>
+  </header>
+
+  <h2>一、应用图标对比（旧版 vs 四套素纸候选）</h2>
+  <p class="lead">每张卡片上方是放大预览，下方是接近手机桌面的实际大小。</p>
+  <div class="grid" id="appGrid"></div>
+
+  <div class="desktop-mock" id="desktopStrip"></div>
+
+  <h2>二、小助手图标对比（悬浮球 + 空白页「想找哪一笔？」）</h2>
+  <p class="lead">统一使用松绿线稿语言，左侧为首页右下悬浮按钮，右侧为打开小助手后的精简空白页。</p>
+  <div class="grid" id="assistGrid"></div>
+</div>
+
+<script>
+const appIcons = [
+  {
+    id: '旧版',
+    name: '现有黑底「简」',
+    desc: '作真实对照，偏冷偏硬',
+    svg: `<svg viewBox="0 0 100 100">
+      <rect width="100" height="100" fill="#232320"/>
+      <text x="50" y="67" text-anchor="middle" font-size="56" font-weight="700" fill="#F4F1EA" font-family="Microsoft YaHei, sans-serif">简</text>
+    </svg>`
+  },
+  {
+    id: 'A',
+    name: '松绿账笺',
+    desc: '深松绿底 + 极简账页折角 + 朱砂印点',
+    svg: `<svg viewBox="0 0 100 100">
+      <defs>
+        <linearGradient id="gA" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2F6F5B"/>
+          <stop offset="100%" stop-color="#1E4A3C"/>
+        </linearGradient>
+      </defs>
+      <rect width="100" height="100" fill="url(#gA)"/>
+      <path d="M28 21h31l13 13v41a4 4 0 0 1-4 4H28a4 4 0 0 1-4-4V25a4 4 0 0 1 4-4z" fill="#F4F3EE"/>
+      <path d="M59 21v10a3 3 0 0 0 3 3h10z" fill="#D5DDD6"/>
+      <rect x="34" y="42" width="22" height="4.2" rx="2.1" fill="#28614F" opacity=".88"/>
+      <rect x="34" y="52.5" width="28" height="4.2" rx="2.1" fill="#28614F" opacity=".52"/>
+      <rect x="34" y="63" width="16" height="4.2" rx="2.1" fill="#28614F" opacity=".32"/>
+      <circle cx="62" cy="65" r="7" fill="#A83228"/>
+    </svg>`
+  },
+  {
+    id: 'B',
+    name: '素纸朱印',
+    desc: '暖宣纸底 + 墨色楷韵「简」+ 右下朱砂方印',
+    svg: `<svg viewBox="0 0 100 100">
+      <rect width="100" height="100" fill="#F4F3EE"/>
+      <rect x="8" y="8" width="84" height="84" rx="18" fill="none" stroke="#DCE0D7" stroke-width="1.6"/>
+      <text x="48" y="67" text-anchor="middle" font-size="56" font-weight="700" fill="#202520" font-family="STKaiti, KaiTi, Songti SC, serif">简</text>
+      <rect x="65" y="63" width="15" height="15" rx="2.5" fill="#A83228"/>
+      <text x="72.5" y="74.2" text-anchor="middle" font-size="9.5" font-weight="700" fill="#F4F3EE" font-family="STKaiti, KaiTi, serif">账</text>
+    </svg>`
+  },
+  {
+    id: 'C',
+    name: '朱砂闲章',
+    desc: '呼应首页闲章，一眼有辨识度与中式气质',
+    svg: `<svg viewBox="0 0 100 100">
+      <rect width="100" height="100" fill="#F4F3EE"/>
+      <line x1="0" y1="28" x2="100" y2="28" stroke="#E2E5DC" stroke-width="1"/>
+      <line x1="0" y1="50" x2="100" y2="50" stroke="#E2E5DC" stroke-width="1"/>
+      <line x1="0" y1="72" x2="100" y2="72" stroke="#E2E5DC" stroke-width="1"/>
+      <g transform="rotate(-2.5 50 50)">
+        <rect x="29" y="13" width="42" height="74" rx="6" fill="none" stroke="#A83228" stroke-width="4.2"/>
+        <rect x="35" y="19" width="30" height="62" rx="3" fill="none" stroke="#A83228" stroke-width="1.4" opacity=".6"/>
+        <text x="50" y="45" text-anchor="middle" font-size="25" font-weight="700" fill="#A83228" font-family="STKaiti, KaiTi, Songti SC, serif">简</text>
+        <text x="50" y="73" text-anchor="middle" font-size="25" font-weight="700" fill="#A83228" font-family="STKaiti, KaiTi, Songti SC, serif">账</text>
+      </g>
+    </svg>`
+  },
+  {
+    id: 'D',
+    name: '松印简字',
+    desc: '深松绿底 + 极细宣纸内框 + 纸白宋体「简」',
+    svg: `<svg viewBox="0 0 100 100">
+      <defs>
+        <linearGradient id="gD" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#28614F"/>
+          <stop offset="100%" stop-color="#1A4236"/>
+        </linearGradient>
+      </defs>
+      <rect width="100" height="100" fill="url(#gD)"/>
+      <rect x="11" y="11" width="78" height="78" rx="16" fill="none" stroke="#F4F3EE" stroke-width="1.8" opacity=".42"/>
+      <text x="50" y="67" text-anchor="middle" font-size="54" font-weight="700" fill="#F4F3EE" font-family="STKaiti, KaiTi, Songti SC, serif">简</text>
+      <circle cx="77" cy="24" r="4.2" fill="#D66B61"/>
+    </svg>`
+  }
+];
+
+const assistIcons = [
+  {
+    id: '1',
+    name: '精致折纸鹤',
+    desc: '双层折翼与柔和圆角，呼应 B2 素纸',
+    svg: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+      <path d="M4 13.5L13.5 11.2L18.5 5.2L20.5 10.2L24.5 9.2L19.6 15.2L16.2 22.8L12.6 16.2Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M13.5 11.2L16.2 22.8M12.6 16.2L19.6 15.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+    </svg>`
+  },
+  {
+    id: '2',
+    name: '松叶枝芽',
+    desc: '极简松绿双叶，克制耐看、辨识度高',
+    svg: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+      <path d="M14 23V11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M14 14.5C14 9.5 18 6 22.5 6C22.5 11 19 14.5 14 14.5Z" fill="currentColor" fill-opacity=".18" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M14 18C14 13.5 10.5 10.5 6 10.5C6 15 9.5 18 14 18Z" fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+    </svg>`
+  },
+  {
+    id: '3',
+    name: '账页气泡',
+    desc: '圆润对话气泡 + 两条账本横线，一眼认出助手',
+    svg: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+      <path d="M6.5 8.5A4 4 0 0 1 10.5 4.5h7a4 4 0 0 1 4 4v6.5a4 4 0 0 1-4 4h-5.2L7.5 23v-4.1A4 4 0 0 1 6.5 15z" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M10.5 10.5h7M10.5 14.2h4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+    </svg>`
+  },
+  {
+    id: '4',
+    name: '柔弧星芒',
+    desc: '单颗圆润四角星 + 右上微点，简洁现代',
+    svg: `<svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+      <path d="M13.5 4.8C14.2 10.2 17.8 13.8 23.2 14.5C17.8 15.2 14.2 18.8 13.5 24.2C12.8 18.8 9.2 15.2 3.8 14.5C9.2 13.8 12.8 10.2 13.5 4.8Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"/>
+      <circle cx="20.8" cy="7.2" r="1.4" fill="currentColor"/>
+    </svg>`
+  }
+];
+
+document.getElementById('appGrid').innerHTML = appIcons.map(i => `
+  <div class="card">
+    <span class="tag">${i.id}</span>
+    <div class="icon-box">${i.svg}</div>
+    <div class="desktop-row">
+      <div class="icon-box small">${i.svg}</div>
+      <span>简账</span>
+    </div>
+    <div class="name">${i.name}</div>
+    <p class="desc">${i.desc}</p>
+  </div>
+`).join('');
+
+document.getElementById('desktopStrip').innerHTML = appIcons.map(i => `
+  <div class="desk-item">
+    <div class="icon-box small">${i.svg}</div>
+    <span>简账 (${i.id})</span>
+  </div>
+`).join('');
+
+document.getElementById('assistGrid').innerHTML = assistIcons.map(i => `
+  <div class="card">
+    <span class="tag">方案 ${i.id}</span>
+    <div class="fab-stage">
+      <div class="fab-btn">${i.svg}</div>
+      <div class="empty-mini">
+        <div class="icon-tile">${i.svg}</div>
+        <span>想找哪一笔？</span>
+      </div>
+    </div>
+    <div class="name">${i.name}</div>
+    <p class="desc">${i.desc}</p>
+  </div>
+`).join('');
+
+function toggleTheme() {
+  const dark = document.body.classList.toggle('dark');
+  document.getElementById('themeBtn').textContent = dark ? '浅色预览' : '深色预览';
+}
+function setMask(btn) {
+  document.body.classList.remove('mask-squircle', 'mask-rounded', 'mask-circle');
+  document.body.classList.add(btn.dataset.mask);
+  document.querySelectorAll('[data-mask]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+</script>
+</body>
+</html>

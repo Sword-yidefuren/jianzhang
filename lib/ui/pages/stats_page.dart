@@ -52,6 +52,7 @@ class _StatsPageState extends State<StatsPage> {
     final trend = _yearView
         ? controller.store.monthlyTotalsForYear(_year)
         : controller.trend;
+  final bool hidden = controller.amountsHidden;
     final periodLabel = _yearView
         ? '$_year年'
         : monthLabel(controller.selectedMonth);
@@ -128,13 +129,13 @@ class _StatsPageState extends State<StatsPage> {
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
-                          child: Text(
-                            Money.format(totalCents),
-                            style: AppTheme.numeric(
-                              size: 38,
-                              color: AppColors.accent,
-                            ),
+                        child: Text(
+                          hidden ? '••••' : Money.format(totalCents),
+                          style: AppTheme.numeric(
+                            size: 38,
+                            color: AppColors.accent,
                           ),
+                        ),
                         ),
                       ],
                     ),
@@ -154,7 +155,7 @@ class _StatsPageState extends State<StatsPage> {
                   Expanded(
                     child: MetricCell(
                       label: '日均',
-                      value: Money.format(dailyAverage),
+                      value: hidden ? '••••' : Money.format(dailyAverage),
                     ),
                   ),
                   Expanded(
@@ -162,6 +163,8 @@ class _StatsPageState extends State<StatsPage> {
                       label: '最大单笔',
                       value: biggest == null
                           ? '—'
+                          : hidden
+                          ? '••••'
                           : Money.format(biggest.amountCents),
                     ),
                   ),
@@ -202,6 +205,7 @@ class _StatsPageState extends State<StatsPage> {
               TrendChart(
                 data: trend,
                 direction: _direction,
+                hideAmount: hidden,
                 selectedMonth: _yearView
                     ? DateTime(
                         _year,
@@ -248,6 +252,7 @@ class _StatsPageState extends State<StatsPage> {
                     ? summary.expenseCents
                     : summary.incomeCents,
                 direction: _direction,
+                hideAmount: hidden,
                 maxRows: 8,
               ),
             ],

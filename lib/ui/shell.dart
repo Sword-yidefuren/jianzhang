@@ -60,7 +60,13 @@ class _AppShellState extends State<AppShell> {
                           icon: Icons.edit_note_rounded,
                           label: '记账',
                           selected: _index == 0,
-                          onTap: () => setState(() => _index = 0),
+                          onTap: () {
+                            if (_index == 0) {
+                              widget.controller.selectDay(DateTime.now());
+                            } else {
+                              setState(() => _index = 0);
+                            }
+                          },
                         ),
                       ),
                       Expanded(

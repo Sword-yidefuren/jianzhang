@@ -387,6 +387,30 @@ class LedgerStore {
     return row['count'] as int;
   }
 
+  int maxEntryId() {
+    final row = _db
+        .select('SELECT COALESCE(MAX(id), 0) AS max_id FROM entries;')
+        .first;
+    return row['max_id'] as int;
+  }
+
+  int netCentsSince({required int afterId, required DateTime fromDate}) {
+    final row = _db
+        .select(
+          '''
+      SELECT COALESCE(
+        SUM(CASE WHEN direction = 1 THEN amount_cents ELSE -amount_cents END),
+        0
+      ) AS net
+      FROM entries
+      WHERE id > ? AND occurred_at >= ?;
+      ''',
+          [afterId, dateOnly(fromDate).toIso8601String()],
+        )
+        .first;
+    return row['net'] as int;
+  }
+
   Set<String> externalKeys() {
     final rows = _db.select(
       'SELECT source, external_id FROM entries '

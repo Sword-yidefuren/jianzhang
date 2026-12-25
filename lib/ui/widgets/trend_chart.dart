@@ -16,6 +16,7 @@ class TrendChart extends StatelessWidget {
     required this.selectedMonth,
     this.height = 190,
     this.onMonthTap,
+    this.hideAmount = false,
   });
 
   final List<MonthTotal> data;
@@ -23,6 +24,7 @@ class TrendChart extends StatelessWidget {
   final DateTime selectedMonth;
   final double height;
   final ValueChanged<DateTime>? onMonthTap;
+  final bool hideAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +54,7 @@ class TrendChart extends StatelessWidget {
                       data: data,
                       direction: direction,
                       selectedMonth: selectedMonth,
+                      hideAmount: hideAmount,
                     ),
                   ),
                   Positioned.fill(
@@ -64,9 +67,10 @@ class TrendChart extends StatelessWidget {
                               selected:
                                   item.month.year == selectedMonth.year &&
                                   item.month.month == selectedMonth.month,
-                              label:
-                                  '${item.month.year}年${item.month.month}月${direction.label} '
-                                  '${Money.format(direction == EntryDirection.expense ? item.expenseCents : item.incomeCents)}',
+                              label: hideAmount
+                                  ? '${item.month.year}年${item.month.month}月${direction.label} 金额已隐藏'
+                                  : '${item.month.year}年${item.month.month}月${direction.label} '
+                                        '${Money.format(direction == EntryDirection.expense ? item.expenseCents : item.incomeCents)}',
                               child: InkWell(
                                 onTap: onMonthTap == null
                                     ? null
@@ -95,11 +99,13 @@ class _TrendPainter extends CustomPainter {
     required this.data,
     required this.direction,
     required this.selectedMonth,
+    this.hideAmount = false,
   });
 
   final List<MonthTotal> data;
   final EntryDirection direction;
   final DateTime selectedMonth;
+  final bool hideAmount;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -153,7 +159,7 @@ class _TrendPainter extends CustomPainter {
       if (isSelected && values[i] > 0) {
         _paintText(
           canvas,
-          Money.format(values[i]),
+          hideAmount ? '••••' : Money.format(values[i]),
           Offset(left + barWidth / 2, chartBottom - barHeight - 20),
           TextStyle(
             fontSize: 10.5,
@@ -200,7 +206,8 @@ class _TrendPainter extends CustomPainter {
   bool shouldRepaint(covariant _TrendPainter oldDelegate) =>
       oldDelegate.data != data ||
       oldDelegate.direction != direction ||
-      oldDelegate.selectedMonth != selectedMonth;
+      oldDelegate.selectedMonth != selectedMonth ||
+      oldDelegate.hideAmount != hideAmount;
 }
 
 class MetricCell extends StatelessWidget {

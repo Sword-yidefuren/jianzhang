@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
+import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
@@ -16,6 +17,7 @@ class SavingsPage extends StatelessWidget {
     final month = controller.currentMonth;
     final monthNet = controller.currentMonthNetCents;
     final yearNet = controller.currentYearNetCents;
+    final hidden = controller.amountsHidden;
     return PageScrollBody(
       children: [
         const PageHeader(title: '存钱'),
@@ -30,6 +32,7 @@ class SavingsPage extends StatelessWidget {
           caption: '本月收入减去支出后的结余',
           amountCents: monthNet,
           goalCents: controller.monthGoalCents,
+          hidden: hidden,
           onEdit: () => _editGoal(context, isYear: false),
         ),
         const SizedBox(height: 16),
@@ -38,8 +41,16 @@ class SavingsPage extends StatelessWidget {
           caption: '今年累计收入减去支出',
           amountCents: yearNet,
           goalCents: controller.yearGoalCents,
+          hidden: hidden,
           onEdit: () => _editGoal(context, isYear: true),
           compact: true,
+        ),
+        const SizedBox(height: 16),
+        _AssetsCard(
+          controller: controller,
+          hidden: hidden,
+          onEdit: () => _editTotalAssets(context),
+          onEditCategories: () => _editNonEssentialCategories(context),
         ),
         const SizedBox(height: 16),
         SectionCard(
@@ -71,6 +82,7 @@ class SavingsPage extends StatelessWidget {
                 label: '本月目标',
                 subtitle: monthLabel(month),
                 cents: controller.monthGoalCents,
+                hidden: hidden,
                 onTap: () => _editGoal(context, isYear: false),
               ),
               const Divider(height: 22),
@@ -78,6 +90,7 @@ class SavingsPage extends StatelessWidget {
                 label: '全年目标',
                 subtitle: '${month.year}年',
                 cents: controller.yearGoalCents,
+                hidden: hidden,
                 onTap: () => _editGoal(context, isYear: true),
               ),
               const SizedBox(height: 8),
@@ -190,6 +203,113 @@ class SavingsPage extends StatelessWidget {
       controller.setMonthGoal(value);
     }
   }
+
+  Future<void> _editTotalAssets(BuildContext context) async {
+    final current = controller.totalAssetsCents;
+    final text = TextEditingController(
+      text: current > 0 ? Money.inputValue(current) : '',
+    );
+    final value = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('核对总资产'),
+        content: TextField(
+          controller: text,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            prefixText: '¥ ',
+            labelText: '总资产金额',
+            hintText: '例如 10000',
+          ),
+        ),
+        actions: [
+          if (current > 0)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(0),
+              child: const Text('清除'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final raw = text.text.trim();
+              if (raw.isEmpty) {
+                Navigator.of(context).pop(0);
+                return;
+              }
+              final cents = Money.tryParseToCents(raw);
+              if (cents != null && cents >= 0) {
+                Navigator.of(context).pop(cents);
+              }
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 400), text.dispose);
+    if (value == null) return;
+    controller.setTotalAssets(value);
+  }
+
+  Future<void> _editNonEssentialCategories(BuildContext context) async {
+    final selected = {...controller.nonEssentialCategories};
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('非刚需支出分类'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '勾选的支出分类会计入本月非刚需额度统计。',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final category in expenseCategories)
+                      FilterChip(
+                        label: Text(category.name),
+                        selected: selected.contains(category.name),
+                        onSelected: (value) => setDialogState(() {
+                          if (value) {
+                            selected.add(category.name);
+                          } else {
+                            selected.remove(category.name);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true) {
+      controller.setNonEssentialCategories(selected);
+    }
+  }
 }
 
 class _SloganCard extends StatelessWidget {
@@ -249,6 +369,7 @@ class _SavingsHero extends StatelessWidget {
     required this.amountCents,
     required this.goalCents,
     required this.onEdit,
+    this.hidden = false,
     this.compact = false,
   });
 
@@ -257,6 +378,7 @@ class _SavingsHero extends StatelessWidget {
   final int amountCents;
   final int goalCents;
   final VoidCallback onEdit;
+  final bool hidden;
   final bool compact;
 
   @override
@@ -317,17 +439,17 @@ class _SavingsHero extends StatelessWidget {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              Money.format(amountCents),
+              hidden ? '••••' : Money.format(amountCents),
               style: AppTheme.numeric(
                 size: compact ? 38 : 44,
-                color: color,
+                color: hidden ? AppColors.ink : color,
                 letterSpacing: -1.8,
               ),
             ),
           ),
           const SizedBox(height: 4),
           Text(caption, style: TextStyle(fontSize: 12, color: AppColors.faint)),
-          if (hasGoal) ...[
+          if (hasGoal && !hidden) ...[
             const SizedBox(height: 18),
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
@@ -349,6 +471,12 @@ class _SavingsHero extends StatelessWidget {
                 color: gapColor,
               ),
             ),
+          ] else if (hasGoal && hidden) ...[
+            const SizedBox(height: 12),
+            Text(
+              '目标 •••• · 差额 ••••',
+              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+            ),
           ] else ...[
             const SizedBox(height: 12),
             Text(
@@ -362,18 +490,214 @@ class _SavingsHero extends StatelessWidget {
   }
 }
 
+class _AssetsCard extends StatelessWidget {
+  const _AssetsCard({
+    required this.controller,
+    required this.hidden,
+    required this.onEdit,
+    required this.onEditCategories,
+  });
+
+  final LedgerController controller;
+  final bool hidden;
+  final VoidCallback onEdit;
+  final VoidCallback onEditCategories;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = controller.totalAssetsCents;
+    final hasAssets = controller.hasTotalAssets;
+    final delta = controller.assetsDeltaCents;
+    final lockedPct = controller.lockedAssetPercent;
+    final movablePct = 100 - lockedPct;
+    final nePct = controller.nonEssentialPercent;
+    final categoryNames = expenseCategories
+        .map((e) => e.name)
+        .where(controller.nonEssentialCategories.contains)
+        .toList();
+    final categorySummary = categoryNames.isEmpty
+        ? '未勾选分类'
+        : categoryNames.join('、');
+
+    return SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '总资产与非刚需额度',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const Key('edit-total-assets'),
+                onPressed: onEdit,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.accent,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(48, 40),
+                ),
+                child: Text(hasAssets ? '核对总资产' : '设置总资产'),
+              ),
+            ],
+          ),
+          if (!hasAssets) ...[
+            const SizedBox(height: 6),
+            Text(
+              '设置月初总资产，按 $lockedPct% 不可动、$movablePct% 可动资产的 $nePct% 计算每月非刚需上限。',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.5,
+                color: AppColors.muted,
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                hidden ? '••••' : Money.format(total),
+                style: AppTheme.numeric(
+                  size: 32,
+                  color: AppColors.ink,
+                  letterSpacing: -1.1,
+                ),
+              ),
+            ),
+            if (controller.assetsUpdatedDate.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                delta == 0 || hidden
+                    ? '核对于 ${controller.assetsUpdatedDate}'
+                    : '核对于 ${controller.assetsUpdatedDate} · 核对后 ${delta > 0 ? '+' : '-'}${Money.format(delta.abs())}',
+                style: TextStyle(fontSize: 11.5, color: AppColors.faint),
+              ),
+            ],
+            const SizedBox(height: 14),
+            _AssetSplitRow(
+              label: '不可动资产（$lockedPct%）',
+              value: hidden
+                  ? '••••'
+                  : Money.format(controller.lockedAssetsCents),
+            ),
+            const Divider(height: 18),
+            _AssetSplitRow(
+              label: '可动资产（$movablePct%）',
+              value: hidden
+                  ? '••••'
+                  : Money.format(controller.movableAssetsCents),
+            ),
+            const Divider(height: 18),
+            _AssetSplitRow(
+              label: '本月非刚需上限（可动 $nePct%）',
+              value: hidden
+                  ? '••••'
+                  : Money.format(controller.monthlyNonEssentialCapCents),
+              highlight: true,
+            ),
+            const Divider(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '非刚需分类：$categorySummary',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const Key('edit-non-essential-categories'),
+                  onPressed: onEditCategories,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.accent,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(44, 36),
+                  ),
+                  child: const Text('设置'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '总资产按核对基准随之后的新增收支自动变动；非刚需上限每月独立重算、不结转。',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                color: AppColors.faint,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AssetSplitRow extends StatelessWidget {
+  const _AssetSplitRow({
+    required this.label,
+    required this.value,
+    this.highlight = false,
+  });
+
+  final String label;
+  final String value;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: highlight ? FontWeight.w600 : FontWeight.w500,
+              color: highlight ? AppColors.ink : AppColors.muted,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          value,
+          style: AppTheme.numeric(
+            size: highlight ? 17 : 15,
+            weight: highlight ? FontWeight.w700 : FontWeight.w600,
+            color: highlight ? AppColors.accent : AppColors.ink,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _GoalRow extends StatelessWidget {
   const _GoalRow({
     required this.label,
     required this.subtitle,
     required this.cents,
     required this.onTap,
+    this.hidden = false,
   });
 
   final String label;
   final String subtitle;
   final int cents;
   final VoidCallback onTap;
+  final bool hidden;
 
   @override
   Widget build(BuildContext context) {
@@ -404,10 +728,14 @@ class _GoalRow extends StatelessWidget {
               ),
             ),
             Text(
-              cents > 0 ? Money.format(cents) : '未设置',
+              hidden
+                  ? '••••'
+                  : cents > 0
+                  ? Money.format(cents)
+                  : '未设置',
               style: AppTheme.numeric(
                 size: 16,
-                color: cents > 0 ? AppColors.ink : AppColors.faint,
+                color: (cents > 0 || hidden) ? AppColors.ink : AppColors.faint,
               ),
             ),
             const SizedBox(width: 4),

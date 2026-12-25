@@ -32,7 +32,8 @@ class ImportPlan {
 
 class LedgerController extends ChangeNotifier {
   LedgerController(this.store, {DateTime? now})
-    : _selectedMonth = monthStart(now ?? DateTime.now()) {
+    : _selectedMonth = monthStart(now ?? DateTime.now()),
+      _selectedDay = dateOnly(now ?? DateTime.now()) {
     _loadSettings();
     _ensureAutoSalary(now ?? DateTime.now());
     refresh();
@@ -41,6 +42,7 @@ class LedgerController extends ChangeNotifier {
   final LedgerStore store;
 
   DateTime _selectedMonth;
+  DateTime _selectedDay;
   EntryDirection? _filter;
   String _search = '';
 
@@ -72,8 +74,47 @@ class LedgerController extends ChangeNotifier {
   String _savingsSlogan = '';
   String _lastEntryMode = 'quick';
   String _themeMode = 'system';
+  bool _amountsHidden = false;
+  int _baseAssetsCents = 0;
+  int _assetsAnchorEntryId = 0;
+  DateTime? _assetsAnchorDate;
+  int _assetsDeltaCents = 0;
+  String _assetsUpdatedDate = '';
+  int _lockedAssetPercent = 40;
+  int _nonEssentialPercent = 5;
+  Set<String> _nonEssentialCategories = {...defaultNonEssentialCategories};
+  int _currentMonthNonEssentialSpentCents = 0;
+  String _chatBgPreset = 'plain';
+  String _chatBgImagePath = '';
 
   DateTime get selectedMonth => _selectedMonth;
+  DateTime get selectedDay => _selectedDay;
+  bool get amountsHidden => _amountsHidden;
+  bool get isSelectedToday => isSameDay(_selectedDay, DateTime.now());
+  bool get hasTotalAssets => _baseAssetsCents > 0;
+  int get baseAssetsCents => _baseAssetsCents;
+  int get assetsDeltaCents => _assetsDeltaCents;
+  int get totalAssetsCents =>
+      _baseAssetsCents <= 0 ? 0 : _baseAssetsCents + _assetsDeltaCents;
+  String get assetsUpdatedDate => _assetsUpdatedDate;
+  int get lockedAssetPercent => _lockedAssetPercent;
+  int get nonEssentialPercent => _nonEssentialPercent;
+  String get chatBgPreset => _chatBgPreset;
+  String get chatBgImagePath => _chatBgImagePath;
+  int get lockedAssetsCents => totalAssetsCents <= 0
+      ? 0
+      : (totalAssetsCents * _lockedAssetPercent / 100).round();
+  int get movableAssetsCents =>
+      totalAssetsCents <= 0 ? 0 : totalAssetsCents - lockedAssetsCents;
+  int get monthlyNonEssentialCapCents => movableAssetsCents <= 0
+      ? 0
+      : (movableAssetsCents * _nonEssentialPercent / 100).round();
+  Set<String> get nonEssentialCategories =>
+      Set.unmodifiable(_nonEssentialCategories);
+  int get currentMonthNonEssentialSpentCents =>
+      _currentMonthNonEssentialSpentCents;
+  int get currentMonthNonEssentialRemainingCents =>
+      monthlyNonEssentialCapCents - _currentMonthNonEssentialSpentCents;
   EntryDirection? get filter => _filter;
   String get search => _search;
   List<LedgerEntry> get monthEntries => _monthEntries;
@@ -144,7 +185,27 @@ class LedgerController extends ChangeNotifier {
     );
     _trend = store.monthlyTotals(_selectedMonth);
     _totalCount = store.totalCount();
+    _recomputeAssetsAndNonEssential(now);
     notifyListeners();
+  }
+
+  void _recomputeAssetsAndNonEssential(DateTime now) {
+    _assetsDeltaCents = (_baseAssetsCents > 0 && _assetsAnchorDate != null)
+        ? store.netCentsSince(
+            afterId: _assetsAnchorEntryId,
+            fromDate: _assetsAnchorDate!,
+          )
+        : 0;
+    final currEntries = isSameMonth(_selectedMonth, now)
+        ? _allMonthEntries
+        : store.entriesForMonth(monthStart(now));
+    _currentMonthNonEssentialSpentCents = currEntries
+        .where(
+          (entry) =>
+              entry.direction == EntryDirection.expense &&
+              _nonEssentialCategories.contains(entry.category),
+        )
+        .fold(0, (sum, entry) => sum + entry.amountCents);
   }
 
   void setMonthGoal(int cents) {
@@ -177,6 +238,81 @@ class LedgerController extends ChangeNotifier {
     _themeMode = mode;
     store.writeSetting('theme.mode', mode);
     notifyListeners();
+  }
+
+  void setAmountsHidden(bool hidden) {
+    if (_amountsHidden == hidden) return;
+    _amountsHidden = hidden;
+    store.writeSetting('privacy.amountsHidden', hidden ? '1' : '0');
+    notifyListeners();
+  }
+
+  void setTotalAssets(int cents, {DateTime? asOf}) {
+    final anchor = dateOnly(asOf ?? DateTime.now());
+    _baseAssetsCents = cents < 0 ? 0 : cents;
+    if (_baseAssetsCents > 0) {
+      _assetsAnchorDate = anchor;
+      _assetsAnchorEntryId = store.maxEntryId();
+      _assetsUpdatedDate = compactDate(anchor);
+    } else {
+      _assetsAnchorDate = null;
+      _assetsAnchorEntryId = 0;
+      _assetsUpdatedDate = '';
+    }
+    store.writeSetting('assets.baseCents', '$_baseAssetsCents');
+    store.writeSetting('assets.totalCents', '$_baseAssetsCents');
+    store.writeSetting('assets.anchorEntryId', '$_assetsAnchorEntryId');
+    store.writeSetting('assets.anchorDate', _assetsUpdatedDate);
+    store.writeSetting('assets.updatedDate', _assetsUpdatedDate);
+    _recomputeAssetsAndNonEssential(DateTime.now());
+    notifyListeners();
+  }
+
+  void setNonEssentialCategories(Set<String> categories) {
+    _nonEssentialCategories = {...categories};
+    store.writeSetting(
+      'assets.nonEssentialCategories',
+      _nonEssentialCategories.join(','),
+    );
+    _recomputeAssetsAndNonEssential(DateTime.now());
+    notifyListeners();
+  }
+
+  void setChatBackground(String preset, {String? imagePath}) {
+    _chatBgPreset = preset;
+    if (imagePath != null) _chatBgImagePath = imagePath;
+    store.writeSetting('assistant.bgPreset', _chatBgPreset);
+    if (imagePath != null) {
+      store.writeSetting('assistant.bgImagePath', _chatBgImagePath);
+    }
+    notifyListeners();
+  }
+
+  void selectDay(DateTime day) {
+    final target = dateOnly(day);
+    if (isSameDay(_selectedDay, target)) return;
+    _selectedDay = target;
+    if (!isSameMonth(_selectedDay, _selectedMonth)) {
+      _selectedMonth = monthStart(_selectedDay);
+      refresh();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  List<LedgerEntry> entriesForDay(DateTime day) {
+    final target = dateOnly(day);
+    final pool = isSameMonth(target, _selectedMonth)
+        ? _allMonthEntries
+        : store.entriesForMonth(monthStart(target));
+    return pool.where((entry) => isSameDay(entry.occurredAt, target)).toList();
+  }
+
+  Set<int> activeDaysInMonth(DateTime month) {
+    final pool = isSameMonth(month, _selectedMonth)
+        ? _allMonthEntries
+        : store.entriesForMonth(monthStart(month));
+    return pool.map((entry) => entry.occurredAt.day).toSet();
   }
 
   void saveSalarySettings({required bool enabled, required int cents}) {
@@ -218,6 +354,45 @@ class LedgerController extends ChangeNotifier {
     _savingsSlogan = store.readSetting('savings.slogan') ?? '';
     _lastEntryMode = store.readSetting('entry.lastMode') ?? 'quick';
     _themeMode = store.readSetting('theme.mode') ?? 'system';
+    _amountsHidden = store.readSetting('privacy.amountsHidden') == '1';
+    final rawBase =
+        store.readSetting('assets.baseCents') ??
+        store.readSetting('assets.totalCents');
+    _baseAssetsCents = int.tryParse(rawBase ?? '') ?? 0;
+    _assetsUpdatedDate = store.readSetting('assets.updatedDate') ?? '';
+    final rawAnchorDate =
+        store.readSetting('assets.anchorDate') ?? _assetsUpdatedDate;
+    final parsedAnchor = DateTime.tryParse(rawAnchorDate);
+    _assetsAnchorDate = parsedAnchor == null ? null : dateOnly(parsedAnchor);
+    final rawAnchorId = store.readSetting('assets.anchorEntryId');
+    if (rawAnchorId != null) {
+      _assetsAnchorEntryId = int.tryParse(rawAnchorId) ?? 0;
+    } else if (_baseAssetsCents > 0) {
+      // 升级自静态总资产版本时，把锚点设为当前最大 id，避免把历史账目重复计入。
+      _assetsAnchorEntryId = store.maxEntryId();
+      store.writeSetting('assets.baseCents', '$_baseAssetsCents');
+      store.writeSetting('assets.anchorEntryId', '$_assetsAnchorEntryId');
+      if (_assetsAnchorDate != null) {
+        final anchorStr = compactDate(_assetsAnchorDate!);
+        store.writeSetting('assets.anchorDate', anchorStr);
+      }
+    }
+    _lockedAssetPercent =
+        int.tryParse(store.readSetting('assets.lockedPercent') ?? '') ?? 40;
+    _nonEssentialPercent =
+        int.tryParse(store.readSetting('assets.nonEssentialPercent') ?? '') ?? 5;
+    final rawCategories = store.readSetting('assets.nonEssentialCategories');
+    if (rawCategories != null) {
+      _nonEssentialCategories = rawCategories
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+    } else {
+      _nonEssentialCategories = {...defaultNonEssentialCategories};
+    }
+    _chatBgPreset = store.readSetting('assistant.bgPreset') ?? 'plain';
+    _chatBgImagePath = store.readSetting('assistant.bgImagePath') ?? '';
   }
 
   void _ensureAutoSalary(DateTime now) {
@@ -271,12 +446,25 @@ class LedgerController extends ChangeNotifier {
 
   void shiftMonth(int delta) {
     _selectedMonth = addMonths(_selectedMonth, delta);
+    _syncSelectedDayToMonth();
     refresh();
   }
 
   void goToMonth(DateTime month) {
     _selectedMonth = monthStart(month);
+    _syncSelectedDayToMonth();
     refresh();
+  }
+
+  void _syncSelectedDayToMonth() {
+    final now = DateTime.now();
+    if (isSameMonth(_selectedMonth, now)) {
+      _selectedDay = dateOnly(now);
+      return;
+    }
+    final maxDay = daysInMonth(_selectedMonth);
+    final day = _selectedDay.day > maxDay ? maxDay : _selectedDay.day;
+    _selectedDay = DateTime(_selectedMonth.year, _selectedMonth.month, day);
   }
 
   void setFilter(EntryDirection? direction) {

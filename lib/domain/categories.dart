@@ -28,6 +28,16 @@ class Category {
 
 const _incomeColor = Color(0xFF3E7864);
 
+/// 默认计入“非刚需支出”的分类，可在「存钱」页随时勾选调整。
+const defaultNonEssentialCategories = <String>{
+  '人情',
+  '娱乐',
+  '旅行',
+  '购物',
+  'AI使用',
+  '其他',
+};
+
 const expenseCategories = <Category>[
   Category(
     name: '餐饮',

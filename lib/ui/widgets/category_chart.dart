@@ -14,12 +14,14 @@ class CategoryDonut extends StatelessWidget {
     required this.totalCents,
     required this.direction,
     this.size = 150,
+    this.hideAmount = false,
   });
 
   final List<CategoryTotal> totals;
   final int totalCents;
   final EntryDirection direction;
   final double size;
+  final bool hideAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +49,7 @@ class CategoryDonut extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               Text(
-                Money.format(totalCents),
+                hideAmount ? '••••' : Money.format(totalCents),
                 style: AppTheme.numeric(
                   size: size < 130 ? 18 : 20,
                   color: AppColors.ink,
@@ -116,12 +118,14 @@ class CategoryBreakdown extends StatelessWidget {
     required this.totalCents,
     required this.direction,
     this.maxRows = 5,
+    this.hideAmount = false,
   });
 
   final List<CategoryTotal> totals;
   final int totalCents;
   final EntryDirection direction;
   final int maxRows;
+  final bool hideAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -132,12 +136,14 @@ class CategoryBreakdown extends StatelessWidget {
           totals: totals,
           totalCents: totalCents,
           direction: direction,
+          hideAmount: hideAmount,
         );
         final list = _CategoryList(
           totals: totals,
           totalCents: totalCents,
           direction: direction,
           maxRows: maxRows,
+          hideAmount: hideAmount,
         );
         if (!wide) {
           return Column(children: [donut, const SizedBox(height: 20), list]);
@@ -161,12 +167,14 @@ class _CategoryList extends StatelessWidget {
     required this.totalCents,
     required this.direction,
     required this.maxRows,
+    this.hideAmount = false,
   });
 
   final List<CategoryTotal> totals;
   final int totalCents;
   final EntryDirection direction;
   final int maxRows;
+  final bool hideAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -189,6 +197,7 @@ class _CategoryList extends StatelessWidget {
             total: rows[i],
             totalCents: totalCents,
             direction: direction,
+            hideAmount: hideAmount,
           ),
         ],
       ],
@@ -201,11 +210,13 @@ class _CategoryRow extends StatelessWidget {
     required this.total,
     required this.totalCents,
     required this.direction,
+    this.hideAmount = false,
   });
 
   final CategoryTotal total;
   final int totalCents;
   final EntryDirection direction;
+  final bool hideAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -255,7 +266,7 @@ class _CategoryRow extends StatelessWidget {
           ),
           const SizedBox(width: 14),
           Text(
-            Money.format(total.amountCents),
+            hideAmount ? '••••' : Money.format(total.amountCents),
             style: AppTheme.numeric(
               size: 12.5,
               weight: FontWeight.w600,
