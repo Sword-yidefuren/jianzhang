@@ -1,8 +1,27 @@
+import 'dart:io';
+
 import 'package:sqlite3/sqlite3.dart';
 
 import '../core/dates.dart';
 import '../domain/categories.dart';
 import 'ledger_entry.dart';
+import 'recurring_bill.dart';
+
+class BackupInfo {
+  const BackupInfo({
+    required this.entryCount,
+    required this.hasSettings,
+    this.hasRecurring = false,
+    required this.first,
+    required this.last,
+  });
+
+  final int entryCount;
+  final bool hasSettings;
+  final bool hasRecurring;
+  final DateTime? first;
+  final DateTime? last;
+}
 
 class ImportWriteResult {
   const ImportWriteResult({required this.inserted, required this.duplicates});
@@ -75,6 +94,47 @@ class LedgerStore {
       ''');
       _db.execute('PRAGMA user_version = 2;');
     }
+    if (version < 3) {
+      _db.execute('''
+        CREATE TABLE IF NOT EXISTS recurring_rules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          title TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL,
+          category TEXT NOT NULL,
+          account TEXT NOT NULL,
+          frequency TEXT NOT NULL,
+          day_of_month INTEGER NOT NULL,
+          month_of_year INTEGER,
+          start_date TEXT NOT NULL,
+          end_date TEXT,
+          active INTEGER NOT NULL DEFAULT 1,
+          note TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      ''');
+      _db.execute('''
+        CREATE TABLE IF NOT EXISTS recurring_occurrences (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          rule_id INTEGER NOT NULL,
+          period_key TEXT NOT NULL,
+          due_date TEXT NOT NULL,
+          status TEXT NOT NULL,
+          entry_id INTEGER,
+          updated_at TEXT NOT NULL,
+          UNIQUE(rule_id, period_key)
+        );
+      ''');
+      _db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_recurring_occ_due '
+        'ON recurring_occurrences(due_date);',
+      );
+      _db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_recurring_occ_entry '
+        'ON recurring_occurrences(entry_id);',
+      );
+      _db.execute('PRAGMA user_version = 3;');
+    }
   }
 
   int insert(LedgerEntry entry) {
@@ -128,6 +188,7 @@ class LedgerStore {
 
   void delete(int id) {
     _db.execute('DELETE FROM entries WHERE id = ?;', [id]);
+    _db.execute('DELETE FROM recurring_occurrences WHERE entry_id = ?;', [id]);
   }
 
   ImportWriteResult insertImported(List<LedgerEntry> entries, String source) {
@@ -171,6 +232,7 @@ class LedgerStore {
     DateTime month, {
     EntryDirection? direction,
     String query = '',
+    int? limit,
   }) {
     final start = monthStart(month);
     final end = addMonths(start, 1);
@@ -189,11 +251,12 @@ class LedgerStore {
       );
       params.addAll([like, like, like, like]);
     }
-    params.add(500);
+    final limitClause = limit == null ? '' : ' LIMIT ?';
+    if (limit != null) params.add(limit);
 
     final rows = _db.select(
       'SELECT * FROM entries WHERE ${clauses.join(' AND ')} '
-      'ORDER BY occurred_at DESC, id DESC LIMIT ?;',
+      'ORDER BY occurred_at DESC, id DESC$limitClause;',
       params,
     );
     return rows.map(_fromRow).toList();
@@ -421,6 +484,261 @@ class LedgerStore {
 
   void deleteAll() {
     _db.execute('DELETE FROM entries;');
+    _db.execute(
+      'DELETE FROM recurring_occurrences WHERE entry_id IS NOT NULL;',
+    );
+  }
+
+  List<RecurringRule> allRecurringRules() {
+    final rows = _db.select(
+      'SELECT * FROM recurring_rules ORDER BY active DESC, id ASC;',
+    );
+    return rows.map(_ruleFromRow).toList();
+  }
+
+  RecurringRule? recurringRuleById(int id) {
+    final rows = _db.select(
+      'SELECT * FROM recurring_rules WHERE id = ? LIMIT 1;',
+      [id],
+    );
+    if (rows.isEmpty) return null;
+    return _ruleFromRow(rows.first);
+  }
+
+  int insertRecurringRule(RecurringRule rule) {
+    _db.execute(
+      '''
+      INSERT INTO recurring_rules (
+        title, amount_cents, category, account, frequency, day_of_month,
+        month_of_year, start_date, end_date, active, note, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      ''',
+      [
+        rule.title,
+        rule.amountCents,
+        rule.category,
+        rule.account,
+        rule.frequency.storageValue,
+        rule.dayOfMonth,
+        rule.monthOfYear,
+        compactDate(rule.startDate),
+        rule.endDate == null ? null : compactDate(rule.endDate!),
+        rule.active ? 1 : 0,
+        rule.note,
+        rule.createdAt.toIso8601String(),
+        rule.updatedAt.toIso8601String(),
+      ],
+    );
+    return _db.lastInsertRowId;
+  }
+
+  void updateRecurringRule(RecurringRule rule) {
+    final id = rule.id;
+    if (id == null) throw ArgumentError('更新周期账单时必须带 id');
+    _db.execute(
+      '''
+      UPDATE recurring_rules SET
+        title = ?, amount_cents = ?, category = ?, account = ?, frequency = ?,
+        day_of_month = ?, month_of_year = ?, start_date = ?, end_date = ?,
+        active = ?, note = ?, updated_at = ?
+      WHERE id = ?;
+      ''',
+      [
+        rule.title,
+        rule.amountCents,
+        rule.category,
+        rule.account,
+        rule.frequency.storageValue,
+        rule.dayOfMonth,
+        rule.monthOfYear,
+        compactDate(rule.startDate),
+        rule.endDate == null ? null : compactDate(rule.endDate!),
+        rule.active ? 1 : 0,
+        rule.note,
+        rule.updatedAt.toIso8601String(),
+        id,
+      ],
+    );
+  }
+
+  void deleteRecurringRule(int id) {
+    _db.execute('BEGIN IMMEDIATE;');
+    try {
+      _db.execute('DELETE FROM recurring_occurrences WHERE rule_id = ?;', [id]);
+      _db.execute('DELETE FROM recurring_rules WHERE id = ?;', [id]);
+      _db.execute('COMMIT;');
+    } catch (_) {
+      _db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  List<RecurringOccurrenceRecord> allRecurringOccurrences() {
+    final rows = _db.select(
+      'SELECT * FROM recurring_occurrences ORDER BY due_date ASC, id ASC;',
+    );
+    return rows.map(_occurrenceFromRow).toList();
+  }
+
+  void upsertRecurringOccurrence(RecurringOccurrenceRecord record) {
+    _db.execute(
+      '''
+      INSERT INTO recurring_occurrences (
+        rule_id, period_key, due_date, status, entry_id, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(rule_id, period_key) DO UPDATE SET
+        due_date = excluded.due_date,
+        status = excluded.status,
+        entry_id = excluded.entry_id,
+        updated_at = excluded.updated_at;
+      ''',
+      [
+        record.ruleId,
+        record.periodKey,
+        compactDate(record.dueDate),
+        record.status,
+        record.entryId,
+        record.updatedAt.toIso8601String(),
+      ],
+    );
+  }
+
+  void deleteRecurringOccurrence(int ruleId, String periodKey) {
+    _db.execute(
+      'DELETE FROM recurring_occurrences WHERE rule_id = ? AND period_key = ?;',
+      [ruleId, periodKey],
+    );
+  }
+
+  void backupTo(String path) {
+    final target = File(path);
+    if (target.existsSync()) {
+      target.deleteSync();
+    }
+    _db.execute('VACUUM INTO ?', [path]);
+  }
+
+  static BackupInfo inspectBackup(String path) {
+    Database? db;
+    try {
+      db = sqlite3.open(path, mode: OpenMode.readOnly);
+      final tables = db
+          .select(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name IN ('entries', 'settings', 'recurring_rules', 'recurring_occurrences');",
+          )
+          .map((row) => row['name'] as String)
+          .toSet();
+      if (!tables.contains('entries')) {
+        throw const FormatException('不是简账备份文件');
+      }
+      final version =
+          db.select('PRAGMA user_version;').first.columnAt(0) as int? ?? 0;
+      if (version > 3) {
+        throw const FormatException('不是简账备份文件');
+      }
+      final stats = db
+          .select(
+            'SELECT COUNT(*) AS count, MIN(occurred_at) AS first, '
+            'MAX(occurred_at) AS last FROM entries;',
+          )
+          .first;
+      final firstRaw = stats['first'] as String?;
+      final lastRaw = stats['last'] as String?;
+      return BackupInfo(
+        entryCount: stats['count'] as int,
+        hasSettings: tables.contains('settings'),
+        hasRecurring: tables.contains('recurring_rules'),
+        first: firstRaw == null ? null : DateTime.tryParse(firstRaw),
+        last: lastRaw == null ? null : DateTime.tryParse(lastRaw),
+      );
+    } on SqliteException {
+      throw const FormatException('不是简账备份文件');
+    } finally {
+      db?.close();
+    }
+  }
+
+  void restoreFrom(String path, {Set<String> keepSettingKeys = const {}}) {
+    final info = inspectBackup(path);
+    final kept = <String, String>{};
+    for (final key in keepSettingKeys) {
+      final value = readSetting(key);
+      if (value != null) kept[key] = value;
+    }
+
+    _db.execute('ATTACH DATABASE ? AS bak;', [path]);
+    var inTx = false;
+    try {
+      final bakTables = _db
+          .select(
+            "SELECT name FROM bak.sqlite_master WHERE type = 'table' "
+            "AND name IN ('recurring_rules', 'recurring_occurrences');",
+          )
+          .map((row) => row['name'] as String)
+          .toSet();
+      _db.execute('BEGIN IMMEDIATE;');
+      inTx = true;
+      _db.execute('DELETE FROM main.entries;');
+      _db.execute('''
+        INSERT INTO main.entries (
+          id, occurred_at, direction, amount_cents, category, account,
+          merchant, note, source, external_id, created_at, updated_at
+        )
+        SELECT
+          id, occurred_at, direction, amount_cents, category, account,
+          merchant, note, source, external_id, created_at, updated_at
+        FROM bak.entries;
+      ''');
+      if (info.hasSettings) {
+        _db.execute('DELETE FROM main.settings;');
+        _db.execute(
+          'INSERT INTO main.settings (key, value) '
+          'SELECT key, value FROM bak.settings;',
+        );
+      }
+      _db.execute('DELETE FROM main.recurring_occurrences;');
+      _db.execute('DELETE FROM main.recurring_rules;');
+      if (bakTables.contains('recurring_rules')) {
+        _db.execute('''
+          INSERT INTO main.recurring_rules (
+            id, title, amount_cents, category, account, frequency,
+            day_of_month, month_of_year, start_date, end_date, active, note,
+            created_at, updated_at
+          )
+          SELECT
+            id, title, amount_cents, category, account, frequency,
+            day_of_month, month_of_year, start_date, end_date, active, note,
+            created_at, updated_at
+          FROM bak.recurring_rules;
+        ''');
+      }
+      if (bakTables.contains('recurring_occurrences')) {
+        _db.execute('''
+          INSERT INTO main.recurring_occurrences (
+            id, rule_id, period_key, due_date, status, entry_id, updated_at
+          )
+          SELECT
+            id, rule_id, period_key, due_date, status, entry_id, updated_at
+          FROM bak.recurring_occurrences;
+        ''');
+      }
+      for (final item in kept.entries) {
+        _db.execute(
+          'INSERT OR REPLACE INTO main.settings (key, value) VALUES (?, ?);',
+          [item.key, item.value],
+        );
+      }
+      _db.execute('COMMIT;');
+      inTx = false;
+    } catch (_) {
+      if (inTx) {
+        _db.execute('ROLLBACK;');
+      }
+      rethrow;
+    } finally {
+      _db.execute('DETACH DATABASE bak;');
+    }
   }
 
   void close() {
@@ -441,6 +759,40 @@ class LedgerStore {
       source: (row['source'] as String?) ?? 'manual',
       externalId: external == null || external.isEmpty ? null : external,
       createdAt: DateTime.parse(row['created_at'] as String),
+      updatedAt: DateTime.parse(row['updated_at'] as String),
+    );
+  }
+
+  RecurringRule _ruleFromRow(Row row) {
+    final endRaw = row['end_date'] as String?;
+    return RecurringRule(
+      id: row['id'] as int,
+      title: row['title'] as String,
+      amountCents: row['amount_cents'] as int,
+      category: row['category'] as String,
+      account: row['account'] as String,
+      frequency: RecurringFrequencyX.fromStorage(row['frequency'] as String),
+      dayOfMonth: row['day_of_month'] as int,
+      monthOfYear: row['month_of_year'] as int?,
+      startDate: dateOnly(DateTime.parse(row['start_date'] as String)),
+      endDate: (endRaw == null || endRaw.isEmpty)
+          ? null
+          : dateOnly(DateTime.parse(endRaw)),
+      active: (row['active'] as int) != 0,
+      note: (row['note'] as String?) ?? '',
+      createdAt: DateTime.parse(row['created_at'] as String),
+      updatedAt: DateTime.parse(row['updated_at'] as String),
+    );
+  }
+
+  RecurringOccurrenceRecord _occurrenceFromRow(Row row) {
+    return RecurringOccurrenceRecord(
+      id: row['id'] as int,
+      ruleId: row['rule_id'] as int,
+      periodKey: row['period_key'] as String,
+      dueDate: dateOnly(DateTime.parse(row['due_date'] as String)),
+      status: row['status'] as String,
+      entryId: row['entry_id'] as int?,
       updatedAt: DateTime.parse(row['updated_at'] as String),
     );
   }

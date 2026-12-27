@@ -1,12 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
+import '../../data/ledger_store.dart';
 import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../pages/import_page.dart';
@@ -24,6 +28,137 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   bool _exporting = false;
+  bool _backingUp = false;
+  bool _restoring = false;
+
+  Future<void> _backupLedger() async {
+    if (_backingUp || _restoring) return;
+    setState(() => _backingUp = true);
+    File? tempFile;
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final tempPath = p.join(
+        tempDir.path,
+        'jianzhang-backup-${DateTime.now().millisecondsSinceEpoch}.sqlite',
+      );
+      tempFile = File(tempPath);
+      widget.controller.store.backupTo(tempPath);
+      final bytes = await tempFile.readAsBytes();
+      final count = widget.controller.totalCount;
+      final uri = await FilePicker.saveFile(
+        dialogTitle: '保存简账备份',
+        fileName: '简账备份-${compactDate(DateTime.now())}.sqlite',
+        bytes: bytes,
+        mimeType: 'application/octet-stream',
+      );
+      if (!mounted) return;
+      if (uri != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已备份 $count 笔账目与设置')));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('备份失败：$error')));
+    } finally {
+      try {
+        if (tempFile != null && tempFile.existsSync()) {
+          tempFile.deleteSync();
+        }
+      } catch (_) {}
+      if (mounted) setState(() => _backingUp = false);
+    }
+  }
+
+  Future<void> _restoreLedger() async {
+    if (_backingUp || _restoring) return;
+    setState(() => _restoring = true);
+    File? tempFile;
+    try {
+      final files = await FilePicker.pickFiles(
+        dialogTitle: '选择简账备份',
+        type: FileType.any,
+      );
+      if (files.isEmpty) return;
+      final bytes = await files.first.readAsBytes();
+      final tempDir = await getTemporaryDirectory();
+      final tempPath = p.join(
+        tempDir.path,
+        'jianzhang-restore-${DateTime.now().millisecondsSinceEpoch}.sqlite',
+      );
+      tempFile = File(tempPath);
+      await tempFile.writeAsBytes(bytes, flush: true);
+
+      final info = LedgerStore.inspectBackup(tempPath);
+      if (!mounted) return;
+      final range = info.first != null && info.last != null
+          ? '（${compactDate(info.first!)} 至 ${compactDate(info.last!)}）'
+          : '';
+      final confirmed = await showConfirmDialog(
+        context,
+        title: '用备份替换当前账本？',
+        message:
+            '备份里有 ${info.entryCount} 笔$range，当前 ${widget.controller.totalCount} 笔会被替换，替换前会自动在本机另存一份。',
+        confirmLabel: '确认恢复',
+        destructive: true,
+      );
+      if (!confirmed || !mounted) return;
+
+      final store = widget.controller.store;
+      if (store.databasePath != ':memory:') {
+        final backupDir = Directory(
+          p.join(p.dirname(store.databasePath), 'backups'),
+        );
+        if (!backupDir.existsSync()) {
+          backupDir.createSync(recursive: true);
+        }
+        final preRestorePath = p.join(
+          backupDir.path,
+          'pre-restore-${DateTime.now().millisecondsSinceEpoch}.sqlite',
+        );
+        store.backupTo(preRestorePath);
+        final existing = backupDir
+            .listSync()
+            .whereType<File>()
+            .where((file) {
+              final name = p.basename(file.path);
+              return name.startsWith('pre-restore-') &&
+                  name.endsWith('.sqlite');
+            })
+            .toList()
+          ..sort((a, b) => p.basename(a.path).compareTo(p.basename(b.path)));
+        while (existing.length > 3) {
+          final oldest = existing.removeAt(0);
+          try {
+            oldest.deleteSync();
+          } catch (_) {}
+        }
+      }
+
+      store.restoreFrom(
+        tempPath,
+        keepSettingKeys: const {'privacy.amountsHidden'},
+      );
+      widget.controller.reloadAfterRestore();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已恢复 ${info.entryCount} 笔账目')));
+    } on FormatException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这不是简账备份文件')));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('恢复失败：$error')));
+    } finally {
+      try {
+        if (tempFile != null && tempFile.existsSync()) {
+          tempFile.deleteSync();
+        }
+      } catch (_) {}
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
 
   Future<void> _exportCsv() async {
     if (_exporting) return;
@@ -240,7 +375,7 @@ class _SettingsPageState extends State<SettingsPage> {
         title: const Text('隐私与数据'),
         content: const SingleChildScrollView(
           child: Text(
-            '账目和导入文件在本机处理，账本保存在这台设备。卸载或清除应用数据可能丢失账目，建议定期导出备份。\n\n'
+            '账目和导入文件在本机处理，账本保存在这台设备。本应用已关闭 Android 系统自动云备份，本地账本不会随系统备份上传；换机或重装前请使用「备份整本账本」。\n\n'
             '语音输入使用设备提供的识别服务。本机识别是否可用取决于设备和语言包；选择系统识别时，服务可能联网处理音频，请留意录音时显示的识别模式。\n\n'
             '导出的文件由你选择保存位置，请自行保管，分享后接收方可以读取其中的账目。',
             style: TextStyle(fontSize: 14, height: 1.6),
@@ -315,6 +450,38 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               const Divider(height: 1, indent: 66),
               _SettingRow(
+                icon: Icons.backup_outlined,
+                title: '备份整本账本',
+                subtitle: _backingUp
+                    ? '正在准备备份…'
+                    : '账目 + 全部设置，换手机/重装时恢复',
+                onTap: _backingUp || _restoring ? null : _backupLedger,
+                trailing: _backingUp
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+              ),
+              const Divider(height: 1, indent: 66),
+              _SettingRow(
+                icon: Icons.restore_outlined,
+                title: '从备份恢复',
+                subtitle: _restoring
+                    ? '正在处理备份…'
+                    : '用备份文件替换当前账本与设置',
+                onTap: _backingUp || _restoring ? null : _restoreLedger,
+                trailing: _restoring
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+              ),
+              const Divider(height: 1, indent: 66),
+              _SettingRow(
                 icon: Icons.sync_disabled_rounded,
                 title: '为什么不能实时同步？',
                 onTap: _showSyncExplanation,
@@ -348,7 +515,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
             title: '隐私与数据',
-            subtitle: '简账 1.7.0',
+            subtitle: '简账 1.9.0',
             onTap: _showPrivacy,
           ),
         ),

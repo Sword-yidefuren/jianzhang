@@ -20,7 +20,7 @@ class SavingsPage extends StatelessWidget {
     final hidden = controller.amountsHidden;
     return PageScrollBody(
       children: [
-        const PageHeader(title: '存钱'),
+        const PageHeader(title: '资产'),
         const SizedBox(height: 24),
         _SloganCard(
           slogan: controller.savingsSlogan,

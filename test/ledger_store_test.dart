@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jianzhang/data/ledger_entry.dart';
 import 'package:jianzhang/data/ledger_store.dart';
 import 'package:jianzhang/domain/categories.dart';
+import 'package:jianzhang/state/ledger_controller.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -202,10 +203,22 @@ void main() {
 
     final check = sqlite3.open(path);
     try {
-      expect(check.select('PRAGMA user_version;').first.columnAt(0), 2);
+      expect(check.select('PRAGMA user_version;').first.columnAt(0), 3);
       expect(
         check.select(
           "SELECT name FROM sqlite_master WHERE type='table' AND name='settings';",
+        ),
+        isNotEmpty,
+      );
+      expect(
+        check.select(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_rules';",
+        ),
+        isNotEmpty,
+      );
+      expect(
+        check.select(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_occurrences';",
         ),
         isNotEmpty,
       );
@@ -213,5 +226,88 @@ void main() {
       check.close();
       dir.deleteSync(recursive: true);
     }
+  });
+
+  test('v2 数据库升级到 v3：保留账目与设置并创建周期账单表', () {
+    final dir = Directory.systemTemp.createTempSync('jianzhang-migrate-v2-');
+    final path = p.join(dir.path, 'v2.sqlite');
+    final raw = sqlite3.open(path);
+    raw.execute('''
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        occurred_at TEXT NOT NULL,
+        direction INTEGER NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        account TEXT NOT NULL,
+        merchant TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'manual',
+        external_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    ''');
+    raw.execute('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
+    raw.execute('PRAGMA user_version = 2;');
+    raw.execute(
+      'INSERT INTO entries (occurred_at, direction, amount_cents, category, '
+      "account, created_at, updated_at) VALUES "
+      "('2026-12-01T10:00:00.000', 0, 2500, '餐饮', '微信', "
+      "'2026-12-01T10:00:00.000', '2026-12-01T10:00:00.000');",
+    );
+    raw.execute(
+      "INSERT INTO settings (key, value) VALUES ('savings.monthGoalCents', '300000');",
+    );
+    raw.close();
+
+    final migrated = LedgerStore.open(path);
+    try {
+      expect(migrated.totalCount(), 1);
+      expect(migrated.readSetting('savings.monthGoalCents'), '300000');
+      expect(migrated.allRecurringRules(), isEmpty);
+      expect(migrated.allRecurringOccurrences(), isEmpty);
+    } finally {
+      migrated.close();
+    }
+
+    final check = sqlite3.open(path);
+    try {
+      expect(check.select('PRAGMA user_version;').first.columnAt(0), 3);
+      expect(
+        check.select(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_rules';",
+        ),
+        isNotEmpty,
+      );
+      expect(
+        check.select(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_occurrences';",
+        ),
+        isNotEmpty,
+      );
+    } finally {
+      check.close();
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  test('单月超过 500 笔时 entriesForMonth 与控制器不截断', () {
+    for (var i = 0; i < 600; i++) {
+      final day = (i % 28) + 1;
+      store.insert(
+        entry(
+          at: DateTime(2026, 11, day, 12, i % 60),
+          cents: 100,
+          direction: EntryDirection.expense,
+          merchant: '第$i笔',
+        ),
+      );
+    }
+
+    expect(store.entriesForMonth(DateTime(2026, 11)).length, 600);
+    final controller = LedgerController(store, now: DateTime(2026, 11, 15));
+    expect(controller.allMonthEntries.length, 600);
+    expect(controller.summary.count, 600);
   });
 }

@@ -3,20 +3,55 @@ import 'package:flutter/foundation.dart';
 import '../core/dates.dart';
 import '../data/ledger_entry.dart';
 import '../data/ledger_store.dart';
+import '../data/recurring_bill.dart';
 import '../domain/bill_importer.dart';
 import '../domain/categories.dart';
 import '../domain/quick_parser.dart';
+import '../domain/recurring_schedule.dart';
+
+class PossibleManualDuplicate {
+  const PossibleManualDuplicate({
+    required this.imported,
+    required this.existing,
+  });
+
+  final LedgerEntry imported;
+  final LedgerEntry existing;
+}
 
 class ImportPlan {
   const ImportPlan({
     required this.results,
     required this.entries,
     required this.duplicateCount,
+    this.possibleDuplicates = const [],
   });
 
   final List<BillParseResult> results;
   final List<LedgerEntry> entries;
   final int duplicateCount;
+  final List<PossibleManualDuplicate> possibleDuplicates;
+
+  List<LedgerEntry> entriesToImport({
+    Set<int> includePossibleIndices = const {},
+  }) {
+    if (includePossibleIndices.isEmpty) return entries;
+    return [
+      ...entries,
+      for (var i = 0; i < possibleDuplicates.length; i++)
+        if (includePossibleIndices.contains(i)) possibleDuplicates[i].imported,
+    ];
+  }
+
+  int expenseCentsWith(Set<int> includePossibleIndices) =>
+      entriesToImport(includePossibleIndices: includePossibleIndices)
+          .where((entry) => entry.direction == EntryDirection.expense)
+          .fold(0, (sum, entry) => sum + entry.amountCents);
+
+  int incomeCentsWith(Set<int> includePossibleIndices) =>
+      entriesToImport(includePossibleIndices: includePossibleIndices)
+          .where((entry) => entry.direction == EntryDirection.income)
+          .fold(0, (sum, entry) => sum + entry.amountCents);
 
   int get expenseCents => entries
       .where((entry) => entry.direction == EntryDirection.expense)
@@ -49,6 +84,10 @@ class LedgerController extends ChangeNotifier {
   List<LedgerEntry> _monthEntries = const [];
   List<LedgerEntry> _allMonthEntries = const [];
   List<LedgerEntry> _recentEntries = const [];
+  List<RecurringRule> _recurringRules = const [];
+  List<RecurringOccurrenceRecord> _recurringRecords = const [];
+  final Map<int, Set<int>> _activeDaysCache = {};
+  final Map<int, List<PlannedBillInstance>> _monthPlannedCache = {};
   LedgerSummary _summary = const LedgerSummary(
     expenseCents: 0,
     incomeCents: 0,
@@ -130,6 +169,9 @@ class LedgerController extends ChangeNotifier {
       : _incomeCategoryTotals;
   List<MonthTotal> get trend => _trend;
   int get totalCount => _totalCount;
+  List<RecurringRule> get recurringRules => List.unmodifiable(_recurringRules);
+  List<RecurringOccurrenceRecord> get recurringRecords =>
+      List.unmodifiable(_recurringRecords);
 
   DateTime get currentMonth => monthStart(DateTime.now());
   int get currentMonthNetCents => _currentSummary.netCents;
@@ -185,6 +227,10 @@ class LedgerController extends ChangeNotifier {
     );
     _trend = store.monthlyTotals(_selectedMonth);
     _totalCount = store.totalCount();
+    _recurringRules = store.allRecurringRules();
+    _recurringRecords = store.allRecurringOccurrences();
+    _activeDaysCache.clear();
+    _monthPlannedCache.clear();
     _recomputeAssetsAndNonEssential(now);
     notifyListeners();
   }
@@ -309,10 +355,235 @@ class LedgerController extends ChangeNotifier {
   }
 
   Set<int> activeDaysInMonth(DateTime month) {
-    final pool = isSameMonth(month, _selectedMonth)
-        ? _allMonthEntries
-        : store.entriesForMonth(monthStart(month));
-    return pool.map((entry) => entry.occurredAt.day).toSet();
+    final key = month.year * 12 + month.month;
+    return _activeDaysCache.putIfAbsent(key, () {
+      final pool = isSameMonth(month, _selectedMonth)
+          ? _allMonthEntries
+          : store.entriesForMonth(monthStart(month));
+      return pool.map((entry) => entry.occurredAt.day).toSet();
+    });
+  }
+
+  List<PlannedBillInstance> plannedBillsForMonth(
+    DateTime month, {
+    DateTime? today,
+  }) {
+    final start = monthStart(month);
+    final end = DateTime(start.year, start.month + 1, 0);
+    if (today != null) {
+      return RecurringSchedule.instancesInRange(
+        rules: _recurringRules,
+        records: _recurringRecords,
+        from: start,
+        to: end,
+        today: today,
+      );
+    }
+    final key = start.year * 12 + start.month;
+    return _monthPlannedCache.putIfAbsent(
+      key,
+      () => RecurringSchedule.instancesInRange(
+        rules: _recurringRules,
+        records: _recurringRecords,
+        from: start,
+        to: end,
+        today: DateTime.now(),
+      ),
+    );
+  }
+
+  List<PlannedBillInstance> plannedBillsForDay(
+    DateTime day, {
+    DateTime? today,
+  }) {
+    final target = dateOnly(day);
+    return plannedBillsForMonth(target, today: today)
+        .where((item) => isSameDay(item.dueDate, target))
+        .toList();
+  }
+
+  PlannedBillInstance? nextPlannedBill({DateTime? today}) {
+    return RecurringSchedule.nextUpcoming(
+      rules: _recurringRules,
+      records: _recurringRecords,
+      today: today ?? DateTime.now(),
+    );
+  }
+
+  int pendingPlannedCentsForMonth(DateTime month, {DateTime? today}) {
+    return plannedBillsForMonth(month, today: today)
+        .where((item) => item.isUnresolved)
+        .fold(0, (sum, item) => sum + item.rule.amountCents);
+  }
+
+  int nonEssentialPendingCentsForMonth(DateTime month, {DateTime? today}) {
+    return plannedBillsForMonth(month, today: today)
+        .where(
+          (item) =>
+              item.isUnresolved &&
+              _nonEssentialCategories.contains(item.rule.category),
+        )
+        .fold(0, (sum, item) => sum + item.rule.amountCents);
+  }
+
+  DayMarkerState dayMarkerFor(DateTime day, {DateTime? today}) {
+    final target = dateOnly(day);
+    final hasEntries = activeDaysInMonth(target).contains(target.day);
+    final plans = plannedBillsForDay(target, today: today);
+    var pendingCount = 0;
+    var hasOverdue = false;
+    var hasPaidPlan = false;
+    for (final plan in plans) {
+      if (plan.isUnresolved) {
+        pendingCount++;
+        if (plan.isOverdue) hasOverdue = true;
+      } else if (plan.isPaid) {
+        hasPaidPlan = true;
+      }
+    }
+    return DayMarkerState(
+      hasEntries: hasEntries,
+      pendingCount: pendingCount,
+      hasOverdue: hasOverdue,
+      hasPaidPlan: hasPaidPlan,
+    );
+  }
+
+  List<LedgerEntry> candidateMatchesForPlanned(PlannedBillInstance instance) {
+    final due = dateOnly(instance.dueDate);
+    final from = due.subtract(const Duration(days: 7));
+    final to = due.add(const Duration(days: 7));
+    final monthKeys = <int>{};
+    final pool = <LedgerEntry>[];
+    for (final d in [from, due, to]) {
+      final key = d.year * 12 + d.month;
+      if (monthKeys.add(key)) {
+        pool.addAll(
+          isSameMonth(d, _selectedMonth)
+              ? _allMonthEntries
+              : store.entriesForMonth(monthStart(d)),
+        );
+      }
+    }
+    final linkedIds = _recurringRecords
+        .where((r) => r.status == 'paid' && r.entryId != null)
+        .map((r) => r.entryId!)
+        .toSet();
+    return RecurringSchedule.candidateMatchesFor(
+      instance: instance,
+      entries: pool,
+      alreadyLinkedEntryIds: linkedIds,
+    );
+  }
+
+  int addRecurringRule(RecurringRule rule) {
+    final id = store.insertRecurringRule(rule);
+    refresh();
+    return id;
+  }
+
+  void updateRecurringRule(RecurringRule rule) {
+    store.updateRecurringRule(rule.copyWith(updatedAt: DateTime.now()));
+    refresh();
+  }
+
+  void toggleRecurringRuleActive(int ruleId, bool active) {
+    final rule = store.recurringRuleById(ruleId);
+    if (rule == null) return;
+    store.updateRecurringRule(
+      rule.copyWith(active: active, updatedAt: DateTime.now()),
+    );
+    refresh();
+  }
+
+  void deleteRecurringRule(int ruleId) {
+    store.deleteRecurringRule(ruleId);
+    refresh();
+  }
+
+  int markPlannedBillPaid(
+    PlannedBillInstance instance, {
+    int? amountCents,
+    DateTime? occurredAt,
+    String? account,
+    String? note,
+  }) {
+    final ruleId = instance.rule.id;
+    if (ruleId == null) throw ArgumentError('计划规则必须带 id');
+    final now = DateTime.now();
+    final actualDate =
+        occurredAt ??
+        DateTime(
+          instance.dueDate.year,
+          instance.dueDate.month,
+          instance.dueDate.day,
+          9,
+        );
+    final entryId = store.insert(
+      LedgerEntry(
+        occurredAt: actualDate,
+        direction: EntryDirection.expense,
+        amountCents: amountCents ?? instance.rule.amountCents,
+        category: instance.rule.category,
+        account: account ?? instance.rule.account,
+        merchant: instance.rule.title,
+        note: (note ?? instance.rule.note).trim(),
+        source: 'recurring',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    store.upsertRecurringOccurrence(
+      RecurringOccurrenceRecord(
+        ruleId: ruleId,
+        periodKey: instance.periodKey,
+        dueDate: instance.dueDate,
+        status: 'paid',
+        entryId: entryId,
+        updatedAt: now,
+      ),
+    );
+    refresh();
+    return entryId;
+  }
+
+  void linkPlannedBillToEntry(PlannedBillInstance instance, int entryId) {
+    final ruleId = instance.rule.id;
+    if (ruleId == null) throw ArgumentError('计划规则必须带 id');
+    store.upsertRecurringOccurrence(
+      RecurringOccurrenceRecord(
+        ruleId: ruleId,
+        periodKey: instance.periodKey,
+        dueDate: instance.dueDate,
+        status: 'paid',
+        entryId: entryId,
+        updatedAt: DateTime.now(),
+      ),
+    );
+    refresh();
+  }
+
+  void skipPlannedBill(PlannedBillInstance instance) {
+    final ruleId = instance.rule.id;
+    if (ruleId == null) throw ArgumentError('计划规则必须带 id');
+    store.upsertRecurringOccurrence(
+      RecurringOccurrenceRecord(
+        ruleId: ruleId,
+        periodKey: instance.periodKey,
+        dueDate: instance.dueDate,
+        status: 'skipped',
+        entryId: null,
+        updatedAt: DateTime.now(),
+      ),
+    );
+    refresh();
+  }
+
+  void resetPlannedBillOccurrence(PlannedBillInstance instance) {
+    final ruleId = instance.rule.id;
+    if (ruleId == null) throw ArgumentError('计划规则必须带 id');
+    store.deleteRecurringOccurrence(ruleId, instance.periodKey);
+    refresh();
   }
 
   void saveSalarySettings({required bool enabled, required int cents}) {
@@ -549,15 +820,57 @@ class LedgerController extends ChangeNotifier {
   }
 
   ImportPlan buildImportPlan(List<BillParseResult> results) {
-    final existing = store.externalKeys();
+    final existingKeys = store.externalKeys();
+    final manualCandidates = store
+        .allEntries()
+        .where(
+          (entry) =>
+              entry.id != null &&
+              (entry.source == 'manual' || entry.source == 'recurring'),
+        )
+        .toList();
+    final matchedManualIds = <int>{};
     final seen = <String>{};
     final entries = <LedgerEntry>[];
+    final possibleDuplicates = <PossibleManualDuplicate>[];
     var duplicates = 0;
+
     for (final result in results) {
       for (final entry in result.entries) {
         final key = '${entry.source}|${entry.externalId}';
-        if (existing.contains(key) || !seen.add(key)) {
+        if (existingKeys.contains(key) || !seen.add(key)) {
           duplicates++;
+          continue;
+        }
+        LedgerEntry? bestMatch;
+        var bestDayDiff = 2;
+        var bestExactAccount = false;
+        final entryDay = dateOnly(entry.occurredAt);
+        for (final existing in manualCandidates) {
+          final existingId = existing.id!;
+          if (matchedManualIds.contains(existingId)) continue;
+          if (existing.direction != entry.direction) continue;
+          if (existing.amountCents != entry.amountCents) continue;
+          final exactAccount = existing.account == entry.account;
+          if (!exactAccount && existing.account != '其他') continue;
+          final dayDiff =
+              entryDay.difference(dateOnly(existing.occurredAt)).inDays.abs();
+          if (dayDiff > 1) continue;
+          final better =
+              bestMatch == null ||
+              dayDiff < bestDayDiff ||
+              (dayDiff == bestDayDiff && exactAccount && !bestExactAccount);
+          if (better) {
+            bestMatch = existing;
+            bestDayDiff = dayDiff;
+            bestExactAccount = exactAccount;
+          }
+        }
+        if (bestMatch != null) {
+          matchedManualIds.add(bestMatch.id!);
+          possibleDuplicates.add(
+            PossibleManualDuplicate(imported: entry, existing: bestMatch),
+          );
         } else {
           entries.add(entry);
         }
@@ -567,12 +880,18 @@ class LedgerController extends ChangeNotifier {
       results: results,
       entries: entries,
       duplicateCount: duplicates,
+      possibleDuplicates: possibleDuplicates,
     );
   }
 
-  ImportWriteResult importPlan(ImportPlan plan) {
+  ImportWriteResult importPlan(
+    ImportPlan plan, {
+    Set<int> includePossibleIndices = const {},
+  }) {
     final grouped = <String, List<LedgerEntry>>{};
-    for (final entry in plan.entries) {
+    for (final entry in plan.entriesToImport(
+      includePossibleIndices: includePossibleIndices,
+    )) {
       grouped.putIfAbsent(entry.source, () => []).add(entry);
     }
     var inserted = 0;
@@ -588,6 +907,17 @@ class LedgerController extends ChangeNotifier {
 
   void clearAll() {
     store.deleteAll();
+    refresh();
+  }
+
+  void reloadAfterRestore() {
+    _loadSettings();
+    final now = DateTime.now();
+    _selectedMonth = monthStart(now);
+    _selectedDay = dateOnly(now);
+    _filter = null;
+    _search = '';
+    _ensureAutoSalary(now);
     refresh();
   }
 

@@ -87,8 +87,8 @@ class _AppShellState extends State<AppShell> {
                       ),
                       Expanded(
                         child: _BottomTab(
-                          icon: Icons.savings_rounded,
-                          label: '存钱',
+                          icon: Icons.account_balance_wallet_rounded,
+                          label: '资产',
                           selected: _index == 2,
                           onTap: () => setState(() => _index = 2),
                         ),
@@ -211,7 +211,7 @@ class _Sidebar extends StatelessWidget {
     const items = [
       (Icons.edit_note_rounded, '记账'),
       (Icons.insights_rounded, '统计'),
-      (Icons.savings_rounded, '存钱'),
+      (Icons.account_balance_wallet_rounded, '资产'),
       (Icons.settings_rounded, '设置'),
     ];
     return Container(

@@ -107,9 +107,9 @@ class PaperCraneFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = AppColors.isDark
-        ? AppColors.accent.withValues(alpha: 0.28)
-        : AppColors.accent.withValues(alpha: 0.18);
+    final borderColor = AppColors.lineStrong.withValues(
+      alpha: AppColors.isDark ? 0.6 : 0.7,
+    );
     return Tooltip(
       message: '简账小助手',
       child: Container(
@@ -119,15 +119,16 @@ class PaperCraneFab extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: (AppColors.isDark ? Colors.black : AppColors.accent)
-                  .withValues(alpha: AppColors.isDark ? 0.36 : 0.14),
+              color: Colors.black.withValues(
+                alpha: AppColors.isDark ? 0.36 : 0.12,
+              ),
               blurRadius: 14,
               offset: const Offset(0, 6),
             ),
           ],
         ),
         child: Material(
-          color: AppColors.accentSoft,
+          color: AppColors.card,
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -139,7 +140,7 @@ class PaperCraneFab extends StatelessWidget {
                 border: Border.all(color: borderColor, width: 1),
               ),
               child: Center(
-                child: AssistantMark(color: AppColors.accent, size: 24),
+                child: AssistantMark(color: AppColors.ink, size: 24),
               ),
             ),
           ),

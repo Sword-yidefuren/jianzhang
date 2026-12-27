@@ -18,34 +18,34 @@ class AppColors {
   static Color expenseSoft = const Color(0xFFF0E0DC);
   static Color income = const Color(0xFF28614F);
   static Color incomeSoft = const Color(0xFFE0EAE2);
-  static Color accent = const Color(0xFF28614F);
-  static Color accentSoft = const Color(0xFFE0EAE2);
-  static Color gold = const Color(0xFF28614F);
-  static Color panel = const Color(0xFF28614F);
+  static Color accent = const Color(0xFF242924);
+  static Color accentSoft = const Color(0xFFE6E6DF);
+  static Color gold = const Color(0xFFA83228);
+  static Color panel = const Color(0xFF242924);
   static Color onPanel = const Color(0xFFF4F3EE);
   static Color input = const Color(0xFFF4F3EE);
 
   static void apply(Brightness brightness) {
     _brightness = brightness;
     if (brightness == Brightness.dark) {
-      paper = const Color(0xFF18201C);
-      paperDeep = const Color(0xFF202923);
-      card = const Color(0xFF202923);
-      ink = const Color(0xFFF4F3EE);
-      muted = const Color(0xFFB2B9AF);
-      faint = const Color(0xFF9AA396);
-      line = const Color(0xFF354138);
-      lineStrong = const Color(0xFF74816F);
+      paper = const Color(0xFF181C1A);
+      paperDeep = const Color(0xFF212623);
+      card = const Color(0xFF212623);
+      ink = const Color(0xFFF2F0E8);
+      muted = const Color(0xFFA8AEA6);
+      faint = const Color(0xFF8F968D);
+      line = const Color(0xFF333A36);
+      lineStrong = const Color(0xFF6E7771);
       expense = const Color(0xFFE39B95);
       expenseSoft = const Color(0xFF382927);
-      income = const Color(0xFF98C8AE);
-      incomeSoft = const Color(0xFF263C30);
-      accent = const Color(0xFF98C8AE);
-      accentSoft = const Color(0xFF263C30);
-      gold = const Color(0xFF98C8AE);
-      panel = const Color(0xFF98C8AE);
-      onPanel = const Color(0xFF18201C);
-      input = const Color(0xFF202923);
+      income = const Color(0xFF8EC3A8);
+      incomeSoft = const Color(0xFF23382D);
+      accent = const Color(0xFFE6E3D8);
+      accentSoft = const Color(0xFF2E3430);
+      gold = const Color(0xFFD66B61);
+      panel = const Color(0xFFE6E3D8);
+      onPanel = const Color(0xFF181C1A);
+      input = const Color(0xFF212623);
     } else {
       paper = const Color(0xFFF4F3EE);
       paperDeep = const Color(0xFFEAECE5);
@@ -59,10 +59,10 @@ class AppColors {
       expenseSoft = const Color(0xFFF0E0DC);
       income = const Color(0xFF28614F);
       incomeSoft = const Color(0xFFE0EAE2);
-      accent = const Color(0xFF28614F);
-      accentSoft = const Color(0xFFE0EAE2);
-      gold = const Color(0xFF28614F);
-      panel = const Color(0xFF28614F);
+      accent = const Color(0xFF242924);
+      accentSoft = const Color(0xFFE6E6DF);
+      gold = const Color(0xFFA83228);
+      panel = const Color(0xFF242924);
       onPanel = const Color(0xFFF4F3EE);
       input = const Color(0xFFF4F3EE);
     }
@@ -72,13 +72,10 @@ class AppColors {
 class AppTheme {
   const AppTheme._();
 
-  static const _font = 'Segoe UI';
-
   static ThemeData current(Brightness brightness) {
     final base = ThemeData(
       useMaterial3: true,
       brightness: brightness,
-      fontFamily: _font,
       scaffoldBackgroundColor: AppColors.paper,
       colorScheme: ColorScheme(
         brightness: brightness,
@@ -171,7 +168,6 @@ class AppTheme {
           ),
         )
         .apply(
-          fontFamily: _font,
           bodyColor: AppColors.ink,
           displayColor: AppColors.ink,
         );
@@ -219,7 +215,6 @@ class AppTheme {
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: const TextStyle(
-            fontFamily: _font,
             fontSize: 14,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.2,
@@ -234,7 +229,6 @@ class AppTheme {
           side: BorderSide(color: AppColors.lineStrong),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: const TextStyle(
-            fontFamily: _font,
             fontSize: 14,
             fontWeight: FontWeight.w500,
           ),
@@ -244,7 +238,6 @@ class AppTheme {
         style: TextButton.styleFrom(
           foregroundColor: AppColors.ink,
           textStyle: const TextStyle(
-            fontFamily: _font,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),

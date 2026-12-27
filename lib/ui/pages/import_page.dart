@@ -20,6 +20,7 @@ class ImportPage extends StatefulWidget {
 class _ImportPageState extends State<ImportPage> {
   final List<BillParseResult> _results = [];
   final List<String> _errors = [];
+  final Set<int> _includedPossible = {};
   ImportPlan? _plan;
   bool _picking = false;
   bool _importing = false;
@@ -58,6 +59,7 @@ class _ImportPageState extends State<ImportPage> {
         _results
           ..clear()
           ..addAll(results);
+        _includedPossible.clear();
         _errors.addAll(errors);
         _plan = _results.isEmpty
             ? null
@@ -75,9 +77,18 @@ class _ImportPageState extends State<ImportPage> {
 
   Future<void> _import() async {
     final plan = _plan;
-    if (plan == null || plan.entries.isEmpty || _importing) return;
+    if (plan == null || _importing) return;
+    final selectedEntries = plan.entriesToImport(
+      includePossibleIndices: _includedPossible,
+    );
+    if (selectedEntries.isEmpty) return;
+    final skippedPossible =
+        plan.possibleDuplicates.length - _includedPossible.length;
     setState(() => _importing = true);
-    final result = widget.controller.importPlan(plan);
+    final result = widget.controller.importPlan(
+      plan,
+      includePossibleIndices: _includedPossible,
+    );
     if (!mounted) return;
     setState(() => _importing = false);
     await showDialog<void>(
@@ -93,6 +104,11 @@ class _ImportPageState extends State<ImportPage> {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text('另有 ${plan.duplicateCount} 笔之前已经导入过，已自动跳过。'),
+              ),
+            if (skippedPossible > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('另有 $skippedPossible 笔疑似与手记重复，已按选择跳过。'),
               ),
             if (plan.skippedRows > 0)
               Padding(
@@ -116,6 +132,10 @@ class _ImportPageState extends State<ImportPage> {
   @override
   Widget build(BuildContext context) {
     final plan = _plan;
+    final hidden = widget.controller.amountsHidden;
+    final importCount = plan == null
+        ? 0
+        : plan.entriesToImport(includePossibleIndices: _includedPossible).length;
     final width = MediaQuery.sizeOf(context).width;
     final horizontal = width < 600 ? 20.0 : 36.0;
     return Scaffold(
@@ -185,18 +205,37 @@ class _ImportPageState extends State<ImportPage> {
               if (_results.isNotEmpty && plan != null) ...[
                 const SizedBox(height: 18),
                 for (final result in _results) ...[
-                  _FileResultCard(result: result),
+                  _FileResultCard(result: result, hidden: hidden),
                   const SizedBox(height: 10),
                 ],
                 const SizedBox(height: 6),
-                _PlanCard(plan: plan),
+                _PlanCard(
+                  plan: plan,
+                  includedPossible: _includedPossible,
+                  hidden: hidden,
+                ),
+                if (plan.possibleDuplicates.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _PossibleDuplicatesCard(
+                    duplicates: plan.possibleDuplicates,
+                    included: _includedPossible,
+                    hidden: hidden,
+                    onToggle: (index, checked) {
+                      setState(() {
+                        if (checked) {
+                          _includedPossible.add(index);
+                        } else {
+                          _includedPossible.remove(index);
+                        }
+                      });
+                    },
+                  ),
+                ],
                 const SizedBox(height: 18),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    onPressed: plan.entries.isEmpty || _importing
-                        ? null
-                        : _import,
+                    onPressed: importCount == 0 || _importing ? null : _import,
                     icon: _importing
                         ? SizedBox(
                             width: 16,
@@ -208,9 +247,7 @@ class _ImportPageState extends State<ImportPage> {
                           )
                         : const Icon(Icons.check_rounded, size: 18),
                     label: Text(
-                      plan.entries.isEmpty
-                          ? '没有新账目可导入'
-                          : '导入 ${plan.entries.length} 笔',
+                      importCount == 0 ? '没有新账目可导入' : '导入 $importCount 笔',
                     ),
                   ),
                 ),
@@ -401,9 +438,10 @@ class _PickerCard extends StatelessWidget {
 }
 
 class _FileResultCard extends StatelessWidget {
-  const _FileResultCard({required this.result});
+  const _FileResultCard({required this.result, required this.hidden});
 
   final BillParseResult result;
+  final bool hidden;
 
   @override
   Widget build(BuildContext context) {
@@ -442,13 +480,17 @@ class _FileResultCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '支出 ${Money.format(result.expenseCents)}',
+                  hidden
+                      ? '支出 ••••'
+                      : '支出 ${Money.format(result.expenseCents)}',
                   style: TextStyle(fontSize: 12, color: AppColors.ink),
                 ),
               ),
               Expanded(
                 child: Text(
-                  '收入 ${Money.format(result.incomeCents)}',
+                  hidden
+                      ? '收入 ••••'
+                      : '收入 ${Money.format(result.incomeCents)}',
                   style: TextStyle(fontSize: 12, color: AppColors.income),
                 ),
               ),
@@ -466,12 +508,23 @@ class _FileResultCard extends StatelessWidget {
 }
 
 class _PlanCard extends StatelessWidget {
-  const _PlanCard({required this.plan});
+  const _PlanCard({
+    required this.plan,
+    required this.includedPossible,
+    required this.hidden,
+  });
 
   final ImportPlan plan;
+  final Set<int> includedPossible;
+  final bool hidden;
 
   @override
   Widget build(BuildContext context) {
+    final importCount = plan
+        .entriesToImport(includePossibleIndices: includedPossible)
+        .length;
+    final expenseCents = plan.expenseCentsWith(includedPossible);
+    final incomeCents = plan.incomeCentsWith(includedPossible);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -494,7 +547,7 @@ class _PlanCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${plan.entries.length}',
+                '$importCount',
                 style: AppTheme.numeric(size: 34, color: AppColors.ink),
               ),
               const SizedBox(width: 6),
@@ -521,14 +574,14 @@ class _PlanCard extends StatelessWidget {
               Expanded(
                 child: _PlanMetric(
                   label: '支出',
-                  value: Money.format(plan.expenseCents),
+                  value: hidden ? '••••' : Money.format(expenseCents),
                   color: AppColors.ink,
                 ),
               ),
               Expanded(
                 child: _PlanMetric(
                   label: '收入',
-                  value: Money.format(plan.incomeCents),
+                  value: hidden ? '••••' : Money.format(incomeCents),
                   color: AppColors.income,
                 ),
               ),
@@ -541,6 +594,124 @@ class _PlanCard extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PossibleDuplicatesCard extends StatelessWidget {
+  const _PossibleDuplicatesCard({
+    required this.duplicates,
+    required this.included,
+    required this.hidden,
+    required this.onToggle,
+  });
+
+  final List<PossibleManualDuplicate> duplicates;
+  final Set<int> included;
+  final bool hidden;
+  final void Function(int index, bool checked) onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return SectionCard(
+      key: const Key('import-possible-dups-card'),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '疑似已手记 · ${duplicates.length} 笔（默认跳过）',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '同金额、同账户且日期在前后 1 天内；如确认是不同消费，可勾选一并导入。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: AppColors.muted,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < duplicates.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            InkWell(
+              onTap: () => onToggle(i, !included.contains(i)),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Checkbox(
+                      value: included.contains(i),
+                      visualDensity: VisualDensity.compact,
+                      onChanged: (value) => onToggle(i, value ?? false),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  duplicates[i].imported.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                hidden
+                                    ? '••••'
+                                    : Money.format(
+                                        duplicates[i].imported.amountCents,
+                                      ),
+                                style: AppTheme.numeric(
+                                  size: 13,
+                                  weight: FontWeight.w600,
+                                  color: AppColors.ink,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '账单：${duplicates[i].imported.occurredAt.month}月${duplicates[i].imported.occurredAt.day}日 · ${duplicates[i].imported.account}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          Text(
+                            '已有手记：${duplicates[i].existing.title} · ${duplicates[i].existing.occurredAt.month}月${duplicates[i].existing.occurredAt.day}日 · ${duplicates[i].existing.account}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.faint,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

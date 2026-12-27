@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/dates.dart';
+import '../../data/recurring_bill.dart';
 import '../theme.dart';
 
 /// 平滑 7 日刻度尺：中间松绿指针固定，日期横向滑动吸附并轻震。
@@ -11,6 +12,7 @@ class TimelineRuler extends StatefulWidget {
     required this.selectedDay,
     required this.today,
     required this.activeDaysForMonth,
+    this.dayMarkerFor,
     required this.onSelectDay,
     required this.onTapActiveDay,
   });
@@ -18,6 +20,7 @@ class TimelineRuler extends StatefulWidget {
   final DateTime selectedDay;
   final DateTime today;
   final Set<int> Function(DateTime month) activeDaysForMonth;
+  final DayMarkerState Function(DateTime day)? dayMarkerFor;
   final ValueChanged<DateTime> onSelectDay;
   final VoidCallback onTapActiveDay;
 
@@ -98,13 +101,16 @@ class _TimelineRulerState extends State<TimelineRuler> {
   @override
   Widget build(BuildContext context) {
     final activeCache = <int, Set<int>>{};
-    bool hasEntry(DateTime day) {
+    DayMarkerState markerFor(DateTime day) {
+      if (widget.dayMarkerFor != null) {
+        return widget.dayMarkerFor!(day);
+      }
       final key = day.year * 12 + day.month;
       final days = activeCache.putIfAbsent(
         key,
         () => widget.activeDaysForMonth(monthStart(day)),
       );
-      return days.contains(day.day);
+      return DayMarkerState(hasEntries: days.contains(day.day));
     }
 
     final scaler = MediaQuery.textScalerOf(context);
@@ -124,7 +130,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 final day = _dayForIndex(index);
                 final isSelected = isSameDay(day, widget.selectedDay);
                 final isToday = isSameDay(day, widget.today);
-                final marked = hasEntry(day);
+                final marker = markerFor(day);
                 final labelText = day.day == 1 ? '${day.month}月' : '${day.day}';
                 final fgColor = isSelected ? AppColors.accent : AppColors.muted;
 
@@ -178,21 +184,11 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         ),
                         const SizedBox(height: 3),
                         SizedBox(
-                          height: 8,
-                          child: marked
-                              ? Center(
-                                  child: Container(
-                                    width: isSelected ? 5 : 4,
-                                    height: isSelected ? 5 : 4,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.accent.withValues(
-                                        alpha: isSelected ? 1 : 0.78,
-                                      ),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                )
-                              : null,
+                          height: 9,
+                          child: _DayMarkerDots(
+                            marker: marker,
+                            isSelected: isSelected,
+                          ),
                         ),
                       ],
                     ),
@@ -260,6 +256,57 @@ class _TimelineRulerState extends State<TimelineRuler> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DayMarkerDots extends StatelessWidget {
+  const _DayMarkerDots({required this.marker, required this.isSelected});
+
+  final DayMarkerState marker;
+  final bool isSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPending = marker.pendingCount > 0;
+    final hasPaid = !hasPending && marker.hasPaidPlan;
+    if (!marker.hasEntries && !hasPending && !hasPaid) {
+      return const SizedBox.shrink();
+    }
+    final dotColor = AppColors.accent.withValues(alpha: isSelected ? 1 : 0.78);
+    final diamondColor = marker.hasOverdue
+        ? AppColors.expense
+        : AppColors.accent;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (marker.hasEntries)
+          Container(
+            width: isSelected ? 5 : 4,
+            height: isSelected ? 5 : 4,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+        if (marker.hasEntries && (hasPending || hasPaid))
+          const SizedBox(width: 3),
+        if (hasPending)
+          Transform.rotate(
+            angle: 0.785398,
+            child: Container(
+              width: isSelected ? 5.2 : 4.5,
+              height: isSelected ? 5.2 : 4.5,
+              decoration: BoxDecoration(
+                border: Border.all(color: diamondColor, width: 1.2),
+              ),
+            ),
+          )
+        else if (hasPaid)
+          Icon(
+            Icons.check_rounded,
+            size: 9,
+            color: AppColors.income,
+          ),
+      ],
     );
   }
 }

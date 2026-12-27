@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/dates.dart';
+import '../../data/recurring_bill.dart';
 import '../theme.dart';
 
 /// 在顶部时间轴区内向下展开的简洁月历：左右滑翻月，单点选中并收起。
@@ -10,6 +11,7 @@ class InlineMonthCalendar extends StatefulWidget {
     required this.selectedDay,
     required this.today,
     required this.activeDaysForMonth,
+    this.dayMarkerFor,
     required this.onPickDay,
     required this.onCollapse,
   });
@@ -17,6 +19,7 @@ class InlineMonthCalendar extends StatefulWidget {
   final DateTime selectedDay;
   final DateTime today;
   final Set<int> Function(DateTime month) activeDaysForMonth;
+  final DayMarkerState Function(DateTime day)? dayMarkerFor;
   final ValueChanged<DateTime> onPickDay;
   final VoidCallback onCollapse;
 
@@ -151,7 +154,16 @@ class _InlineMonthCalendarState extends State<InlineMonthCalendar> {
     final date = DateTime(_viewMonth.year, _viewMonth.month, dayNum);
     final selected = isSameDay(date, widget.selectedDay);
     final isToday = isSameDay(date, widget.today);
-    final marked = activeDays.contains(dayNum);
+    final marker = widget.dayMarkerFor != null
+        ? widget.dayMarkerFor!(date)
+        : DayMarkerState(hasEntries: activeDays.contains(dayNum));
+    final hasPending = marker.pendingCount > 0;
+    final hasPaid = !hasPending && marker.hasPaidPlan;
+    final dotColor = selected ? AppColors.onPanel : AppColors.accent;
+    final diamondColor = selected
+        ? AppColors.onPanel
+        : (marker.hasOverdue ? AppColors.expense : AppColors.accent);
+    final checkColor = selected ? AppColors.onPanel : AppColors.income;
 
     return InkWell(
       onTap: () => widget.onPickDay(date),
@@ -181,17 +193,46 @@ class _InlineMonthCalendarState extends State<InlineMonthCalendar> {
             ),
             const SizedBox(height: 2),
             SizedBox(
-              height: 5,
-              child: marked
-                  ? Container(
-                      width: 4,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: selected ? AppColors.onPanel : AppColors.accent,
-                        shape: BoxShape.circle,
-                      ),
-                    )
-                  : null,
+              height: 8,
+              child: (!marker.hasEntries && !hasPending && !hasPaid)
+                  ? null
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (marker.hasEntries)
+                          Container(
+                            width: 4,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: dotColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        if (marker.hasEntries && (hasPending || hasPaid))
+                          const SizedBox(width: 2.5),
+                        if (hasPending)
+                          Transform.rotate(
+                            angle: 0.785398,
+                            child: Container(
+                              width: 4.5,
+                              height: 4.5,
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: diamondColor,
+                                  width: 1.2,
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (hasPaid)
+                          Icon(
+                            Icons.check_rounded,
+                            size: 8.5,
+                            color: checkColor,
+                          ),
+                      ],
+                    ),
             ),
           ],
         ),

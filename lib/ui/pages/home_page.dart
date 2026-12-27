@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/ledger_entry.dart';
+import '../../data/recurring_bill.dart';
 import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../sheets/assistant_sheet.dart';
 import '../sheets/day_detail_sheet.dart';
 import '../sheets/quick_record_sheet.dart';
+import '../sheets/recurring_bill_sheet.dart';
 import '../theme.dart';
 import '../widgets/crane_fab.dart';
 import '../widgets/inline_calendar.dart';
@@ -15,6 +17,7 @@ import '../widgets/privacy_unlock.dart';
 import '../widgets/seal_stamp.dart';
 import '../widgets/timeline_ruler.dart';
 import 'month_ledger_page.dart';
+import 'recurring_bills_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({
@@ -50,12 +53,27 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  void _openRecurringBills() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) =>
+            RecurringBillsPage(controller: widget.controller),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final selectedDay = controller.selectedDay;
     final today = dateOnly(DateTime.now());
     final dayEntries = controller.entriesForDay(selectedDay);
+    final dayPlans = controller.plannedBillsForDay(selectedDay, today: today);
+    final nextPlan = controller.nextPlannedBill(today: today);
+    final monthUnresolvedCount = controller
+        .plannedBillsForMonth(controller.selectedMonth, today: today)
+        .where((p) => p.isUnresolved)
+        .length;
     final hidden = controller.amountsHidden;
     final width = MediaQuery.sizeOf(context).width;
     final horizontal = width < 600 ? 18.0 : 32.0;
@@ -106,11 +124,20 @@ class _HomePageState extends State<HomePage> {
                             day: selectedDay,
                             today: today,
                             entries: dayEntries,
+                            plannedBills: dayPlans,
                             hidden: hidden,
                             horizontalPadding: horizontal,
                             onTapSummary: () {
-                              if (dayEntries.isNotEmpty) {
+                              final hasPlans = dayPlans.isNotEmpty;
+                              final isFuture = selectedDay.isAfter(today);
+                              if (dayEntries.isNotEmpty || hasPlans) {
                                 showDayDetailSheet(context, controller);
+                              } else if (isFuture) {
+                                showRecurringBillSheet(
+                                  context,
+                                  controller,
+                                  initialDate: selectedDay,
+                                );
                               } else {
                                 showQuickRecordSheet(context, controller);
                               }
@@ -120,10 +147,19 @@ class _HomePageState extends State<HomePage> {
                             selectedDay: selectedDay,
                             today: today,
                             activeDaysForMonth: controller.activeDaysInMonth,
+                            dayMarkerFor: controller.dayMarkerFor,
                             onSelectDay: controller.selectDay,
                             onTapActiveDay: () {
-                              if (dayEntries.isNotEmpty) {
+                              final hasPlans = dayPlans.isNotEmpty;
+                              final isFuture = selectedDay.isAfter(today);
+                              if (dayEntries.isNotEmpty || hasPlans) {
                                 showDayDetailSheet(context, controller);
+                              } else if (isFuture) {
+                                showRecurringBillSheet(
+                                  context,
+                                  controller,
+                                  initialDate: selectedDay,
+                                );
                               } else {
                                 showQuickRecordSheet(context, controller);
                               }
@@ -134,6 +170,7 @@ class _HomePageState extends State<HomePage> {
                               selectedDay: selectedDay,
                               today: today,
                               activeDaysForMonth: controller.activeDaysInMonth,
+                              dayMarkerFor: controller.dayMarkerFor,
                               onPickDay: (day) {
                                 setState(() => _calendarOpen = false);
                                 controller.selectDay(day);
@@ -154,6 +191,7 @@ class _HomePageState extends State<HomePage> {
                   controller: controller,
                   hidden: hidden,
                   onOpenSavings: widget.onOpenSavings,
+                  onOpenRecurring: _openRecurringBills,
                 ),
               ),
               const SizedBox(height: 18),
@@ -161,9 +199,30 @@ class _HomePageState extends State<HomePage> {
                 padding: EdgeInsets.symmetric(horizontal: horizontal),
                 child: const Divider(height: 1),
               ),
-              // 快捷区：整月流水（替代原首页常驻逐日明细）
+              // 快捷区：下一笔待扣 + 整月流水（替代原首页常驻逐日明细）
               Padding(
-                padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 12),
+                padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 0),
+                child: _ShortcutRow(
+                  key: const Key('b2-next-planned-row'),
+                  icon: Icons.event_repeat_rounded,
+                  title: nextPlan == null
+                      ? '周期与待扣计划'
+                      : '${nextPlan.isOverdue ? '待确认' : '下一笔待扣'} · ${nextPlan.dueDate.month}月${nextPlan.dueDate.day}日 ${nextPlan.rule.title}',
+                  subtitle: nextPlan == null
+                      ? '管理续费、年费与未来开销'
+                      : '${nextPlan.rule.frequency.label} · ${controller.selectedMonth.month}月待扣 $monthUnresolvedCount 笔',
+                  tailLabel: nextPlan == null
+                      ? '添加'
+                      : (hidden ? '••••' : Money.format(nextPlan.rule.amountCents)),
+                  onTap: _openRecurringBills,
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: horizontal),
+                child: const Divider(height: 1, indent: 46),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(horizontal, 0, horizontal, 12),
                 child: _ShortcutRow(
                   key: const Key('b2-month-ledger-row'),
                   icon: Icons.receipt_long_rounded,
@@ -330,6 +389,7 @@ class _DaySpotlight extends StatelessWidget {
     required this.day,
     required this.today,
     required this.entries,
+    required this.plannedBills,
     required this.hidden,
     required this.horizontalPadding,
     required this.onTapSummary,
@@ -338,6 +398,7 @@ class _DaySpotlight extends StatelessWidget {
   final DateTime day;
   final DateTime today;
   final List<LedgerEntry> entries;
+  final List<PlannedBillInstance> plannedBills;
   final bool hidden;
   final double horizontalPadding;
   final VoidCallback onTapSummary;
@@ -354,12 +415,26 @@ class _DaySpotlight extends StatelessWidget {
     final incomeCents = entries
         .where((e) => e.direction == EntryDirection.income)
         .fold<int>(0, (sum, e) => sum + e.amountCents);
+    final unresolvedPlans = plannedBills.where((p) => p.isUnresolved).toList();
+    final pendingCents = unresolvedPlans.fold<int>(
+      0,
+      (sum, p) => sum + p.rule.amountCents,
+    );
+
+    final isEmpty = entries.isEmpty;
+    final hasUnresolved = unresolvedPlans.isNotEmpty;
+    final showFuturePending = isEmpty && isFuture && hasUnresolved;
 
     final mainText = hidden
-        ? '••••'
-        : (entries.isEmpty && isFuture)
+        ? (showFuturePending ? '待扣 ••••' : '••••')
+        : showFuturePending
+        ? '待扣 ${Money.format(pendingCents)}'
+        : (isEmpty && isFuture)
         ? '—'
         : Money.format(expenseCents);
+    final rightLabel = showFuturePending
+        ? '待扣计划'
+        : (isFuture && isEmpty ? '未来日期' : '收入');
     final incomeText = hidden
         ? '••••'
         : incomeCents > 0
@@ -368,22 +443,44 @@ class _DaySpotlight extends StatelessWidget {
 
     final String summaryText;
     final String summaryAction;
-    final bool isEmpty = entries.isEmpty;
+    final bool useAccentSummary;
     if (!isEmpty) {
       final preview = entries.take(2).map((e) => e.title).join('、');
-      summaryText = entries.length > 2
+      final base = entries.length > 2
           ? '$preview等 ${entries.length} 笔'
           : '$preview ${entries.length} 笔';
+      summaryText = hasUnresolved
+          ? '$base · 待扣 ${unresolvedPlans.length} 项'
+          : base;
       summaryAction = '查看明细';
+      useAccentSummary = true;
+    } else if (showFuturePending) {
+      final names = unresolvedPlans.take(2).map((p) => p.rule.title).join('、');
+      summaryText = unresolvedPlans.length > 2
+          ? '$names等 ${unresolvedPlans.length} 项 · 待扣'
+          : '$names · 待扣';
+      summaryAction = '查看计划';
+      useAccentSummary = true;
+    } else if (hasUnresolved) {
+      final first = unresolvedPlans.first;
+      final tag = first.isOverdue ? '待确认' : '今日待扣';
+      summaryText = unresolvedPlans.length > 1
+          ? '${first.rule.title}等 ${unresolvedPlans.length} 项 · $tag'
+          : '${first.rule.title} · $tag';
+      summaryAction = '去处理';
+      useAccentSummary = true;
     } else if (isToday) {
       summaryText = '今天还没记账';
       summaryAction = '记一笔';
+      useAccentSummary = false;
     } else if (isFuture) {
-      summaryText = '暂无记录';
-      summaryAction = '记一笔';
+      summaryText = '暂无计划';
+      summaryAction = '加计划';
+      useAccentSummary = false;
     } else {
       summaryText = '这天没有记账';
       summaryAction = '补一笔';
+      useAccentSummary = false;
     }
 
     // 锁定高度以消除空日/有账日切换时的上下跳动（同时随系统字号安全放大）
@@ -416,6 +513,17 @@ class _DaySpotlight extends StatelessWidget {
                       '${entries.length} 笔已记',
                       maxLines: 1,
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    )
+                  else if (hasUnresolved)
+                    Text(
+                      '${unresolvedPlans.length} 项待扣',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: unresolvedPlans.any((p) => p.isOverdue)
+                            ? AppColors.expense
+                            : AppColors.muted,
+                      ),
                     ),
                 ],
               ),
@@ -438,7 +546,7 @@ class _DaySpotlight extends StatelessWidget {
                         child: Text(
                           mainText,
                           style: AppTheme.numeric(
-                            size: (entries.isEmpty && isFuture && !hidden)
+                            size: (isEmpty && isFuture && !hidden)
                                 ? 30
                                 : 36,
                             letterSpacing: -1.1,
@@ -454,7 +562,7 @@ class _DaySpotlight extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        isFuture && isEmpty ? '未来日期' : '收入',
+                        rightLabel,
                         maxLines: 1,
                         style: TextStyle(fontSize: 11.5, color: AppColors.muted),
                       ),
@@ -477,7 +585,7 @@ class _DaySpotlight extends StatelessWidget {
           ),
           const SizedBox(height: 9),
           Material(
-            color: isEmpty ? AppColors.paperDeep : AppColors.accentSoft,
+            color: useAccentSummary ? AppColors.accentSoft : AppColors.paperDeep,
             borderRadius: BorderRadius.circular(12),
             child: InkWell(
               key: const Key('b2-summary-hit'),
@@ -489,9 +597,9 @@ class _DaySpotlight extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: isEmpty
-                        ? AppColors.line
-                        : AppColors.accent.withValues(alpha: 0.14),
+                    color: useAccentSummary
+                        ? AppColors.accent.withValues(alpha: 0.14)
+                        : AppColors.line,
                   ),
                 ),
                 child: Row(
@@ -504,7 +612,9 @@ class _DaySpotlight extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: isEmpty ? AppColors.ink : AppColors.accent,
+                          color: useAccentSummary
+                              ? AppColors.accent
+                              : AppColors.ink,
                         ),
                       ),
                     ),
@@ -513,13 +623,17 @@ class _DaySpotlight extends StatelessWidget {
                       summaryAction,
                       style: TextStyle(
                         fontSize: 12,
-                        color: isEmpty ? AppColors.muted : AppColors.accent,
+                        color: useAccentSummary
+                            ? AppColors.accent
+                            : AppColors.muted,
                       ),
                     ),
                     Icon(
                       Icons.chevron_right_rounded,
                       size: 16,
-                      color: isEmpty ? AppColors.muted : AppColors.accent,
+                      color: useAccentSummary
+                          ? AppColors.accent
+                          : AppColors.muted,
                     ),
                   ],
                 ),
@@ -537,16 +651,21 @@ class _SummaryCard extends StatelessWidget {
     required this.controller,
     required this.hidden,
     required this.onOpenSavings,
+    required this.onOpenRecurring,
   });
 
   final LedgerController controller;
   final bool hidden;
   final VoidCallback onOpenSavings;
+  final VoidCallback onOpenRecurring;
 
   @override
   Widget build(BuildContext context) {
     final summary = controller.summary;
     final period = controller.isCurrentMonth ? '本月' : '当月';
+    final pendingCents = controller.pendingPlannedCentsForMonth(
+      controller.selectedMonth,
+    );
     final topCat = controller.expenseCategoryTotals.isNotEmpty
         ? controller.expenseCategoryTotals.first
         : null;
@@ -652,6 +771,47 @@ class _SummaryCard extends StatelessWidget {
             hidden: hidden,
             period: period,
           ),
+        if (pendingCents > 0) ...[
+          const SizedBox(height: 10),
+          InkWell(
+            key: const Key('b2-month-pending-line'),
+            onTap: onOpenRecurring,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Row(
+                children: [
+                  Transform.rotate(
+                    angle: 0.785398,
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: AppColors.muted, width: 1.2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '$period待扣计划（不计入支出）',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                    ),
+                  ),
+                  Text(
+                    hidden ? '••••' : Money.format(pendingCents),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -729,7 +889,7 @@ class _SavingsLine extends StatelessWidget {
     final progress = goal > 0 ? (net / goal).clamp(0.0, 1.0).toDouble() : 0.0;
     final negative = !hidden && net < 0;
     return Material(
-      color: negative ? AppColors.expenseSoft : AppColors.accentSoft,
+      color: negative ? AppColors.expenseSoft : AppColors.incomeSoft,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
@@ -748,7 +908,7 @@ class _SavingsLine extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: negative ? AppColors.expense : AppColors.accent,
+                        color: negative ? AppColors.expense : AppColors.income,
                       ),
                     ),
                 ],
@@ -768,7 +928,7 @@ class _SavingsLine extends StatelessWidget {
                   minHeight: 5,
                   value: progress,
                   borderRadius: BorderRadius.circular(8),
-                  backgroundColor: AppColors.accent.withValues(alpha: 0.14),
+                  backgroundColor: AppColors.income.withValues(alpha: 0.16),
                   valueColor: AlwaysStoppedAnimation<Color>(
                     negative ? AppColors.expense : AppColors.income,
                   ),

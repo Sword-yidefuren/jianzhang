@@ -4,7 +4,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/dates.dart';
+import '../../core/money.dart';
 import '../../data/ledger_entry.dart';
+import '../../data/recurring_bill.dart';
 import '../../domain/ledger_assistant.dart';
 import '../../state/ledger_controller.dart';
 import '../../state/voice_service.dart';
@@ -574,6 +576,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
 
     final reply = message.reply;
     final items = reply?.items ?? const <LedgerEntry>[];
+    final plannedItems = reply?.plannedItems ?? const <PlannedBillInstance>[];
     final groups = <DateTime, List<LedgerEntry>>{};
     for (final e in items) {
       final d = dateOnly(e.occurredAt);
@@ -612,7 +615,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                     if (reply.clarifyOptions == null &&
                         reply.recordDraft == null)
                       Text(
-                        '${items.length} 条',
+                        '${items.length + plannedItems.length} 条',
                         style: TextStyle(fontSize: 11, color: AppColors.faint),
                       ),
                   ],
@@ -681,6 +684,85 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                     ),
                   ),
               ],
+            ],
+            if (plannedItems.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Divider(height: 1),
+              for (final plan in plannedItems)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Transform.rotate(
+                        angle: 0.785398,
+                        child: Container(
+                          width: 6.5,
+                          height: 6.5,
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: plan.isOverdue
+                                  ? AppColors.expense
+                                  : AppColors.accent,
+                              width: 1.3,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              plan.rule.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                            Text(
+                              '${plan.dueDate.month}月${plan.dueDate.day}日 · ${plan.rule.frequency.label} · ${plan.isOverdue ? '待确认' : '待扣'}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: plan.isOverdue
+                                    ? AppColors.expense
+                                    : AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        Money.format(plan.rule.amountCents),
+                        style: AppTheme.numeric(
+                          size: 13,
+                          weight: FontWeight.w600,
+                          color: AppColors.ink,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () {
+                          widget.controller.selectDay(plan.dueDate);
+                          Navigator.of(context).pop();
+                        },
+                        child: Text(
+                          '在时间轴上看',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
             ],
             if (reply?.clarifyOptions != null) ...[
               const SizedBox(height: 8),

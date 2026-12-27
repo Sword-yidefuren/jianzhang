@@ -1,9 +1,11 @@
 import '../core/dates.dart';
 import '../core/money.dart';
 import '../data/ledger_entry.dart';
+import '../data/recurring_bill.dart';
 import '../state/ledger_controller.dart';
 import 'categories.dart';
 import 'quick_parser.dart';
+import 'recurring_schedule.dart';
 import 'spoken_money.dart';
 
 enum AssistantScope { all, month, day }
@@ -48,6 +50,7 @@ class AssistantReply {
   const AssistantReply({
     required this.text,
     this.items = const [],
+    this.plannedItems = const [],
     this.followups = const [],
     this.clarifyOptions,
     this.recordDraft,
@@ -58,6 +61,7 @@ class AssistantReply {
 
   final String text;
   final List<LedgerEntry> items;
+  final List<PlannedBillInstance> plannedItems;
   final List<AssistantFollowup> followups;
   final List<ClarifyOption>? clarifyOptions;
   final ParsedEntry? recordDraft;
@@ -304,9 +308,12 @@ class LedgerAssistant {
     } else if (RegExp(r'消费怎么样|消费情况|消费总结|(?:这个月|本月|上个?月|\d+月)的?消费|钱(?:主要)?花哪了|花哪了')
         .hasMatch(work)) {
       specialOp = 'summary';
+    } else if (RegExp(r'待扣|要扣|续费|订阅|扣款计划|未来账单').hasMatch(work)) {
+      specialOp = 'planned';
     }
 
     AssistantRange? range = overrideRange;
+    var hasExplicitRange = range != null;
     if (range == null) {
       RegExpMatch? m;
       if ((m = RegExp(r'(\d{1,2})月(\d{1,2})[日号]').firstMatch(work)) != null) {
@@ -314,27 +321,32 @@ class LedgerAssistant {
         final dd = int.parse(m.group(2)!);
         final target = DateTime(_inferYearForMonth(mm, today), mm, dd);
         range = _dayRange(target);
+        hasExplicitRange = true;
         work = work.replaceFirst(m.group(0)!, ' ');
       } else if ((m = RegExp(r'(?<![\d月])(\d{1,2})[日号]').firstMatch(work)) !=
           null) {
         final dd = int.parse(m!.group(1)!);
         final target = DateTime(selectedDay.year, selectedDay.month, dd);
         range = _dayRange(target);
+        hasExplicitRange = true;
         work = work.replaceFirst(m.group(0)!, ' ');
       } else if (work.contains('今天')) {
         range = _dayRange(today, customLabel: '今天');
+        hasExplicitRange = true;
         work = work.replaceAll('今天', ' ');
       } else if (work.contains('昨天')) {
         range = _dayRange(
           today.subtract(const Duration(days: 1)),
           customLabel: '昨天',
         );
+        hasExplicitRange = true;
         work = work.replaceAll('昨天', ' ');
       } else if (work.contains('前天')) {
         range = _dayRange(
           today.subtract(const Duration(days: 2)),
           customLabel: '前天',
         );
+        hasExplicitRange = true;
         work = work.replaceAll('前天', ' ');
       } else if ((m = RegExp(r'上周([一二三四五六日天])').firstMatch(work)) != null) {
         final mon = _weekRange(today, -1).from;
@@ -343,6 +355,7 @@ class LedgerAssistant {
           target,
           customLabel: '上周${m.group(1)}（${target.month}月${target.day}日）',
         );
+        hasExplicitRange = true;
         work = work.replaceFirst(m.group(0)!, ' ');
       } else if ((m = RegExp(r'(?:这|本)?周([一二三四五六日天])').firstMatch(work)) !=
           null) {
@@ -352,28 +365,36 @@ class LedgerAssistant {
           target,
           customLabel: '周${m.group(1)}（${target.month}月${target.day}日）',
         );
+        hasExplicitRange = true;
         work = work.replaceFirst(m.group(0)!, ' ');
       } else if (work.contains('上周')) {
         range = _weekRange(today, -1);
+        hasExplicitRange = true;
         work = work.replaceAll('上周', ' ');
       } else if (RegExp(r'(?:这|本)周').hasMatch(work)) {
         range = _weekRange(today, 0);
+        hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'(?:这|本)周'), ' ');
       } else if (RegExp(r'本月|这个月').hasMatch(work)) {
         range = _monthRange(today);
+        hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'本月|这个月'), ' ');
       } else if (RegExp(r'上个?月').hasMatch(work)) {
         range = _monthRange(addMonths(selectedDay, -1));
+        hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'上个?月'), ' ');
       } else if (RegExp(r'下个?月').hasMatch(work)) {
         range = _monthRange(addMonths(selectedDay, 1));
+        hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'下个?月'), ' ');
       } else if ((m = RegExp(r'(\d{1,2})月(?!\d)').firstMatch(work)) != null) {
         final mm = int.parse(m!.group(1)!);
         range = _monthRange(DateTime(_inferYearForMonth(mm, today), mm));
+        hasExplicitRange = true;
         work = work.replaceFirst(m.group(0)!, ' ');
       } else if (RegExp(r'这天|当天|那天').hasMatch(work)) {
         range = _dayRange(selectedDay);
+        hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'这天|当天|那天'), ' ');
       }
     }
@@ -398,12 +419,78 @@ class LedgerAssistant {
       return !d.isBefore(range!.from) && !d.isAfter(range.to);
     }
 
+    if (specialOp == 'planned') {
+      DateTime fromDate;
+      DateTime toDate;
+      String rangeLabel;
+      if (hasExplicitRange) {
+        fromDate = range.from;
+        toDate = range.to;
+        rangeLabel = range.label;
+      } else {
+        fromDate = today;
+        toDate = dateOnly(endOfMonth(today));
+        rangeLabel = '${today.month}月${today.day}日–${toDate.day}日';
+      }
+      var pending = RecurringSchedule.instancesInRange(
+        rules: controller.recurringRules,
+        records: controller.recurringRecords,
+        from: fromDate,
+        to: toDate,
+        today: today,
+      ).where((item) => item.isUnresolved).toList();
+      if (!hasExplicitRange && pending.isEmpty) {
+        toDate = today.add(const Duration(days: 30));
+        rangeLabel = '未来30天';
+        pending = RecurringSchedule.instancesInRange(
+          rules: controller.recurringRules,
+          records: controller.recurringRecords,
+          from: fromDate,
+          to: toDate,
+          today: today,
+        ).where((item) => item.isUnresolved).toList();
+      }
+      if (pending.isEmpty) {
+        return AssistantReply(
+          text: '$rangeLabel没有待扣计划。',
+          scopeLabel: '$rangeLabel · 待扣计划',
+          resolvedRange: AssistantRange(
+            from: fromDate,
+            to: toDate,
+            label: rangeLabel,
+            kind: 'planned',
+          ),
+          followups: const [
+            AssistantFollowup(label: '本月花了多少', query: '本月花了多少'),
+            AssistantFollowup(label: '最后能存多少钱', query: '我这个月最后能存多少钱'),
+          ],
+        );
+      }
+      final total = pending.fold<int>(0, (s, p) => s + p.rule.amountCents);
+      final first = pending.first;
+      return AssistantReply(
+        text:
+            '$rangeLabel有待扣计划 ${pending.length} 笔，合计 ${Money.format(total)}（不计入实际支出）。最近一笔是 ${first.dueDate.month}月${first.dueDate.day}日「${first.rule.title}」${Money.format(first.rule.amountCents)}。',
+        plannedItems: pending,
+        scopeLabel: '$rangeLabel · 待扣计划',
+        resolvedRange: AssistantRange(
+          from: fromDate,
+          to: toDate,
+          label: rangeLabel,
+          kind: 'planned',
+        ),
+        followups: const [
+          AssistantFollowup(label: '最后能存多少钱', query: '我这个月最后能存多少钱'),
+        ],
+      );
+    }
+
     // 处理常见场景
     if (specialOp == 'nonEssential') {
       final month = monthStart(range.from);
       if (!controller.hasTotalAssets) {
         return AssistantReply(
-          text: '还没有设置总资产。去「存钱」页填好月初总资产后，我就能按 ${controller.lockedAssetPercent}% 不可动、${100 - controller.lockedAssetPercent}% 可动资产的 ${controller.nonEssentialPercent}% 帮你算有没有超。',
+          text: '还没有设置总资产。去「资产」页填好总资产后，我就能按 ${controller.lockedAssetPercent}% 不可动、${100 - controller.lockedAssetPercent}% 可动资产的 ${controller.nonEssentialPercent}% 帮你算有没有超。',
           scopeLabel: '${month.month}月 · 非刚需试算',
           resolvedRange: _monthRange(month),
           followups: const [
@@ -424,6 +511,10 @@ class LedgerAssistant {
           .toList();
       final used = usedItems.fold<int>(0, (s, e) => s + e.amountCents);
       final left = cap - used;
+      final nePending = controller.nonEssentialPendingCentsForMonth(
+        month,
+        today: today,
+      );
       var text =
           '按规则（总资产 ${Money.format(totalAssets)}，${controller.lockedAssetPercent}% 不可动 ${Money.format(controller.lockedAssetsCents)}，${100 - controller.lockedAssetPercent}% 可动 ${Money.format(controller.movableAssetsCents)} × ${controller.nonEssentialPercent}%），${month.month}月非刚需上限 ${Money.format(cap)}，已记非刚需 ${Money.format(used)}。';
       if (trialCents > 0) {
@@ -431,10 +522,22 @@ class LedgerAssistant {
         text += after < 0
             ? ' 买这笔 ${Money.format(trialCents)} 会超出本月上限 ${Money.format(-after)}。'
             : ' 买完这笔 ${Money.format(trialCents)} 后还剩 ${Money.format(after)}，没有超。';
+        if (nePending > 0) {
+          final afterWithPending = after - nePending;
+          text += afterWithPending < 0
+              ? ' 另有本月非刚需待扣 ${Money.format(nePending)}，算上后预计超 ${Money.format(-afterWithPending)}。'
+              : ' 另有本月非刚需待扣 ${Money.format(nePending)}，留出待扣后还剩 ${Money.format(afterWithPending)}。';
+        }
       } else {
         text += left < 0
             ? ' 目前已超 ${Money.format(-left)}。'
             : ' 目前还剩 ${Money.format(left)}。';
+        if (nePending > 0) {
+          final leftWithPending = left - nePending;
+          text += leftWithPending < 0
+              ? ' 另有本月非刚需待扣 ${Money.format(nePending)}，留出待扣后预计超 ${Money.format(-leftWithPending)}。'
+              : ' 另有本月非刚需待扣 ${Money.format(nePending)}，留出待扣后剩 ${Money.format(leftWithPending)}。';
+        }
       }
       return AssistantReply(
         text: text,
@@ -454,6 +557,10 @@ class LedgerAssistant {
       final isCurr = isSameMonth(month, today);
       final daysPassed = isCurr ? today.day : daysInMonth(month);
       final avg = daysPassed > 0 ? (summary.expenseCents / daysPassed).round() : 0;
+      final monthPending = controller.pendingPlannedCentsForMonth(
+        month,
+        today: today,
+      );
       var text = '${month.month}月当前结余 ${Money.format(summary.netCents)}';
       if (isCurr && goal > 0) {
         final gap = goal - summary.netCents;
@@ -462,6 +569,10 @@ class LedgerAssistant {
             : '（已超出目标 ${Money.format(-gap)}）';
       }
       text += '。';
+      if (monthPending > 0) {
+        text +=
+            ' 扣掉本月剩余待扣 ${Money.format(monthPending)} 后预计结余 ${Money.format(summary.netCents - monthPending)}。';
+      }
       if (isCurr && avg > 0) {
         final daysLeft = daysInMonth(month) - today.day;
         if (daysLeft > 0) {

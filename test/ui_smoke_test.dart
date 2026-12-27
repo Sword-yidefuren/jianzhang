@@ -71,7 +71,7 @@ void main() {
     expect(find.text('本月支出'), findsOneWidget);
     _expectNoLayoutError(tester);
 
-    await tester.tap(find.text('存钱').first);
+    await tester.tap(find.text('资产').first);
     await tester.pumpAndSettle();
     expect(find.text('本月目标'), findsOneWidget);
     _expectNoLayoutError(tester);
@@ -95,7 +95,7 @@ void main() {
     expect(find.text('本月支出'), findsOneWidget);
     _expectNoLayoutError(tester);
 
-    await tester.tap(find.text('存钱'));
+    await tester.tap(find.text('资产'));
     await tester.pumpAndSettle();
     expect(find.text('本月目标'), findsOneWidget);
     _expectNoLayoutError(tester);
@@ -115,7 +115,7 @@ void main() {
     expect(find.textContaining('目标 ¥'), findsOneWidget);
     _expectNoLayoutError(tester);
 
-    await tester.tap(find.text('存钱'));
+    await tester.tap(find.text('资产'));
     await tester.pumpAndSettle();
     expect(find.text('本月目标'), findsOneWidget);
     expect(find.text('存够钱买手机'), findsOneWidget);

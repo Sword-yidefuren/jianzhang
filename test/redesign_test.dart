@@ -134,7 +134,7 @@ void main() {
   testWidgets('390px 1.5倍字号四页与三列目录不溢出', (tester) async {
     final controller = LedgerController(LedgerStore.inMemory());
     await setup(tester, controller, scale: 1.5);
-    for (final page in ['统计', '存钱', '设置', '记账']) {
+    for (final page in ['统计', '资产', '设置', '记账']) {
       await tester.tap(find.text(page).last);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: page);

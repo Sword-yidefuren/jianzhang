@@ -98,7 +98,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('存钱'));
+    await tester.tap(find.text('资产'));
     await tester.pumpAndSettle();
     expect(find.text('总资产与非刚需额度'), findsOneWidget);
 
@@ -227,5 +227,23 @@ void main() {
     controller.setNonEssentialCategories({'人情', '娱乐', '旅行'});
     final restored = LedgerController(store, now: today);
     expect(restored.nonEssentialCategories, {'人情', '娱乐', '旅行'});
+  });
+
+  test('非刚需月上限随今日新增收入实时变化', () {
+    final store = LedgerStore.inMemory();
+    final today = DateTime.now();
+    final controller = LedgerController(store, now: today);
+    controller.setTotalAssets(1000000, asOf: today);
+    expect(controller.monthlyNonEssentialCapCents, 30000);
+
+    controller.addManual(
+      occurredAt: today,
+      direction: EntryDirection.income,
+      amountCents: 100000,
+      category: '奖金',
+      account: '银行卡',
+    );
+    expect(controller.totalAssetsCents, 1100000);
+    expect(controller.monthlyNonEssentialCapCents, 33000);
   });
 }

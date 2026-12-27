@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/ledger_entry.dart';
+import '../../data/recurring_bill.dart';
 import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../sheets/entry_sheet.dart';
+import '../sheets/recurring_bill_sheet.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
 
@@ -24,6 +26,7 @@ class MonthLedgerPage extends StatefulWidget {
 class _MonthLedgerPageState extends State<MonthLedgerPage> {
   late final TextEditingController _searchController;
   Timer? _debounce;
+  bool _showPlannedOnly = false;
 
   @override
   void initState() {
@@ -75,6 +78,19 @@ class _MonthLedgerPageState extends State<MonthLedgerPage> {
         final groups = _groupEntries(controller.monthEntries);
         final hidden = controller.amountsHidden;
         final summary = controller.summary;
+        final today = dateOnly(DateTime.now());
+        final kw = controller.search.trim().toLowerCase();
+        final monthPlanned = _showPlannedOnly
+            ? controller
+                  .plannedBillsForMonth(controller.selectedMonth, today: today)
+                  .where((item) {
+                    if (kw.isEmpty) return true;
+                    return item.rule.title.toLowerCase().contains(kw) ||
+                        item.rule.category.toLowerCase().contains(kw) ||
+                        item.rule.note.toLowerCase().contains(kw);
+                  })
+                  .toList()
+            : const <PlannedBillInstance>[];
         return Scaffold(
           appBar: AppBar(
             backgroundColor: AppColors.paper,
@@ -142,33 +158,81 @@ class _MonthLedgerPageState extends State<MonthLedgerPage> {
                 children: [
                   _FilterChip(
                     label: '全部',
-                    selected: controller.filter == null,
-                    onTap: () => controller.setFilter(null),
+                    selected: !_showPlannedOnly && controller.filter == null,
+                    onTap: () {
+                      setState(() => _showPlannedOnly = false);
+                      controller.setFilter(null);
+                    },
                   ),
                   _FilterChip(
                     label: '支出',
-                    selected: controller.filter == EntryDirection.expense,
-                    onTap: () => controller.setFilter(EntryDirection.expense),
+                    selected:
+                        !_showPlannedOnly &&
+                        controller.filter == EntryDirection.expense,
+                    onTap: () {
+                      setState(() => _showPlannedOnly = false);
+                      controller.setFilter(EntryDirection.expense);
+                    },
                   ),
                   _FilterChip(
                     label: '收入',
-                    selected: controller.filter == EntryDirection.income,
-                    onTap: () => controller.setFilter(EntryDirection.income),
+                    selected:
+                        !_showPlannedOnly &&
+                        controller.filter == EntryDirection.income,
+                    onTap: () {
+                      setState(() => _showPlannedOnly = false);
+                      controller.setFilter(EntryDirection.income);
+                    },
                   ),
-                  if (controller.search.isNotEmpty || controller.filter != null)
+                  _FilterChip(
+                    key: const Key('month-filter-planned'),
+                    label: '待扣',
+                    selected: _showPlannedOnly,
+                    onTap: () => setState(() => _showPlannedOnly = true),
+                  ),
+                  if (controller.search.isNotEmpty ||
+                      controller.filter != null ||
+                      _showPlannedOnly)
                     TextButton(
                       onPressed: () {
                         _debounce?.cancel();
                         _searchController.clear();
                         controller.clearFilters();
-                        setState(() {});
+                        setState(() => _showPlannedOnly = false);
                       },
                       child: const Text('清空筛选'),
                     ),
                 ],
               ),
               const SizedBox(height: 18),
-              if (groups.isEmpty)
+              if (_showPlannedOnly) ...[
+                if (monthPlanned.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Center(
+                      child: Text(
+                        controller.search.isNotEmpty
+                            ? '没有匹配的待扣计划'
+                            : '这个月没有待扣计划',
+                        style: TextStyle(fontSize: 14, color: AppColors.muted),
+                      ),
+                    ),
+                  )
+                else
+                  for (final plan in monthPlanned) ...[
+                    _MonthPlannedCard(
+                      item: plan,
+                      controller: controller,
+                      hideAmount: hidden,
+                      today: today,
+                      onJumpToTimeline: () {
+                        controller.selectDay(plan.dueDate);
+                        Navigator.of(context).pop();
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+              ] else if (groups.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 40),
                   child: Center(
@@ -327,6 +391,7 @@ class _DayGroupSection extends StatelessWidget {
 
 class _FilterChip extends StatelessWidget {
   const _FilterChip({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -364,6 +429,171 @@ class _FilterChip extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _MonthPlannedCard extends StatelessWidget {
+  const _MonthPlannedCard({
+    required this.item,
+    required this.controller,
+    required this.hideAmount,
+    required this.today,
+    required this.onJumpToTimeline,
+  });
+
+  final PlannedBillInstance item;
+  final LedgerController controller;
+  final bool hideAmount;
+  final DateTime today;
+  final VoidCallback onJumpToTimeline;
+
+  @override
+  Widget build(BuildContext context) {
+    final overdue = item.isOverdue;
+    final statusColor = item.isPaid
+        ? AppColors.income
+        : item.isSkipped
+        ? AppColors.muted
+        : overdue
+        ? AppColors.expense
+        : AppColors.accent;
+    final statusBg = item.isPaid
+        ? AppColors.incomeSoft
+        : item.isSkipped
+        ? AppColors.paperDeep
+        : overdue
+        ? AppColors.expenseSoft
+        : AppColors.accentSoft;
+
+    return SectionCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Transform.rotate(
+                angle: 0.785398,
+                child: Container(
+                  width: 7.5,
+                  height: 7.5,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: statusColor, width: 1.4),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  item.rule.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: item.isSkipped ? AppColors.muted : AppColors.ink,
+                    decoration: item.isSkipped
+                        ? TextDecoration.lineThrough
+                        : TextDecoration.none,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                hideAmount ? '••••' : Money.format(item.rule.amountCents),
+                style: AppTheme.numeric(
+                  size: 15,
+                  weight: FontWeight.w600,
+                  color: item.isSkipped ? AppColors.muted : AppColors.ink,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: statusBg,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  plannedStatusLabel(item, now: today),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+              Text(
+                '${item.dueDate.month}月${item.dueDate.day}日 · ${item.rule.frequency.label} · ${item.rule.category}',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (item.isUnresolved) ...[
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: () =>
+                      showMarkPlannedPaidDialog(context, controller, item),
+                  child: const Text('记为实付'),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () {
+                    controller.skipPlannedBill(item);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('已跳过本期「${item.rule.title}」'),
+                        action: SnackBarAction(
+                          label: '撤销',
+                          onPressed: () =>
+                              controller.resetPlannedBillOccurrence(item),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('跳过本期'),
+                ),
+              ],
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  foregroundColor: AppColors.accent,
+                ),
+                onPressed: onJumpToTimeline,
+                child: const Text('在时间轴上看 ›'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
