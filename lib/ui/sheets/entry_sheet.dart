@@ -8,6 +8,7 @@ import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
+import '../widgets/privacy_unlock.dart';
 
 Future<void> showEntryEditor(
   BuildContext context,
@@ -15,6 +16,14 @@ Future<void> showEntryEditor(
   LedgerEntry? entry,
   String? initialText,
 }) async {
+  if (entry != null) {
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      controller,
+      reason: '验证身份以查看或编辑账目',
+    );
+    if (!allowed || !context.mounted) return;
+  }
   final wide = MediaQuery.sizeOf(context).width >= 760;
   if (wide) {
     await showDialog<void>(

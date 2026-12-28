@@ -4,6 +4,7 @@ import 'package:jianzhang/app.dart';
 import 'package:jianzhang/core/dates.dart';
 import 'package:jianzhang/data/ledger_entry.dart';
 import 'package:jianzhang/data/ledger_store.dart';
+import 'package:jianzhang/data/recurring_bill.dart';
 import 'package:jianzhang/domain/categories.dart';
 import 'package:jianzhang/state/ledger_controller.dart';
 import 'package:jianzhang/state/privacy_lock_service.dart';
@@ -193,6 +194,106 @@ void main() {
       tester.widget<TextField>(find.byKey(const Key('assistant-input'))).enabled,
       isTrue,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('隐藏金额下编辑预填金额的弹窗均须验证，取消不泄露，通过不解除全局隐藏', (tester) async {
+    final driver = _FakePrivacyAuthDriver(PrivacyAuthOutcome.canceled);
+    PrivacyLockService.setDriverForTest(driver);
+    final today = dateOnly(DateTime.now());
+    final store = LedgerStore.inMemory();
+    final controller = LedgerController(store, now: today);
+    controller.addManual(
+      occurredAt: today,
+      direction: EntryDirection.expense,
+      amountCents: 3500,
+      category: '餐饮',
+      account: '微信',
+      merchant: '午餐牛肉面',
+    );
+    controller.setTotalAssets(800000, asOf: today);
+    controller.setMonthGoal(300000);
+    controller.saveSalarySettings(enabled: true, cents: 1000000);
+    controller.addRecurringRule(
+      RecurringRule(
+        title: '视频年费',
+        amountCents: 9800,
+        category: '娱乐',
+        account: '微信',
+        frequency: RecurringFrequency.once,
+        dayOfMonth: today.day,
+        startDate: today,
+        active: true,
+        createdAt: today,
+        updatedAt: today,
+      ),
+    );
+    controller.setAmountsHidden(true);
+
+    await _pumpHome(tester, controller);
+
+    // 1. 首页明细里点击已有账目：取消验证不打开编辑框，不泄露 35
+    await tester.tap(find.byKey(const Key('b2-summary-hit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('午餐牛肉面'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('35'), findsNothing);
+    expect(controller.amountsHidden, isTrue);
+
+    // 2. 明细里点击「记为实付」：取消验证不打开弹窗，不泄露 98
+    await tester.tap(find.text('记为实付'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('98'), findsNothing);
+    expect(find.text('确认记账'), findsNothing);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+
+    // 3. 首页打开「周期与待扣」点击已有规则：取消验证不打开编辑框，不泄露 98
+    await tester.tap(find.byKey(const Key('b2-next-planned-row')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('视频年费').last);
+    await tester.pumpAndSettle();
+    expect(find.text('编辑计划'), findsNothing);
+    expect(find.textContaining('98'), findsNothing);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+
+    // 4. 「设置」页点击「固定月收入」：取消验证不打开弹窗，不泄露 10000
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('固定月收入'));
+    await tester.pumpAndSettle();
+    expect(find.text('每月自动计入收入'), findsNothing);
+    expect(find.textContaining('10000'), findsNothing);
+
+    // 5. 「资产」页点击「本月目标」与「核对总资产」：取消验证不打开弹窗，不泄露 3000 / 8000
+    await tester.tap(find.text('资产'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('修改目标').first);
+    await tester.tap(find.text('修改目标').first);
+    await tester.pumpAndSettle();
+    expect(find.text('设置本月存钱目标'), findsNothing);
+    expect(find.textContaining('3000'), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key('edit-total-assets')));
+    await tester.tap(find.byKey(const Key('edit-total-assets')));
+    await tester.pumpAndSettle();
+    expect(find.text('总资产金额'), findsNothing);
+    expect(find.textContaining('8000'), findsNothing);
+    expect(controller.amountsHidden, isTrue);
+    expect(driver.calls, 6);
+
+    // 6. 验证通过时放行「核对总资产」弹窗，但全局 amountsHidden 仍保持 true（背景不露白）
+    driver.outcome = PrivacyAuthOutcome.authenticated;
+    await tester.tap(find.byKey(const Key('edit-total-assets')));
+    await tester.pumpAndSettle();
+    expect(find.text('总资产金额'), findsOneWidget);
+    expect(find.text('8000'), findsOneWidget);
+    expect(controller.amountsHidden, isTrue);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('¥'), findsNothing);
+    expect(driver.calls, 7);
     expect(tester.takeException(), isNull);
   });
 }

@@ -16,6 +16,7 @@ import '../../state/ledger_controller.dart';
 import '../pages/import_page.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
+import '../widgets/privacy_unlock.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.controller});
@@ -33,6 +34,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _backupLedger() async {
     if (_backingUp || _restoring) return;
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      widget.controller,
+      reason: '验证身份以备份整本账本',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _backingUp = true);
     File? tempFile;
     try {
@@ -162,6 +169,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _exportCsv() async {
     if (_exporting) return;
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      widget.controller,
+      reason: '验证身份以导出账目 CSV',
+    );
+    if (!allowed || !mounted) return;
     final entries = widget.controller.store.allEntries();
     if (entries.isEmpty) {
       ScaffoldMessenger.of(context)
@@ -253,6 +266,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _editSalary() async {
     final controller = widget.controller;
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      controller,
+      reason: '验证身份以修改固定月收入',
+    );
+    if (!allowed || !mounted) return;
     final amount = TextEditingController(
       text: controller.salaryCents > 0
           ? Money.inputValue(controller.salaryCents)
@@ -515,7 +534,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
             title: '隐私与数据',
-            subtitle: '简账 1.9.0',
+            subtitle: '简账 1.9.1',
             onTap: _showPrivacy,
           ),
         ),

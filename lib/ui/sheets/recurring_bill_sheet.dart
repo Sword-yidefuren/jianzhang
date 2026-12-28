@@ -7,6 +7,7 @@ import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
+import '../widgets/privacy_unlock.dart';
 
 const _recurringAccounts = ['微信', '支付宝', '银行卡', '现金', '其他'];
 
@@ -36,7 +37,15 @@ Future<void> showRecurringBillSheet(
   LedgerController controller, {
   RecurringRule? rule,
   DateTime? initialDate,
-}) {
+}) async {
+  if (rule != null) {
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      controller,
+      reason: '验证身份以编辑待扣计划',
+    );
+    if (!allowed || !context.mounted) return;
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -535,6 +544,12 @@ Future<void> showMarkPlannedPaidDialog(
   LedgerController controller,
   PlannedBillInstance instance,
 ) async {
+  final allowed = await verifyForHiddenSensitiveAction(
+    context,
+    controller,
+    reason: '验证身份以核对并记为实付',
+  );
+  if (!allowed || !context.mounted) return;
   final amountController = TextEditingController(
     text: Money.inputValue(instance.rule.amountCents),
   );

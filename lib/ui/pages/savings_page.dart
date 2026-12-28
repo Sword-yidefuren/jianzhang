@@ -6,6 +6,7 @@ import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
+import '../widgets/privacy_unlock.dart';
 
 class SavingsPage extends StatelessWidget {
   const SavingsPage({super.key, required this.controller});
@@ -148,6 +149,12 @@ class SavingsPage extends StatelessWidget {
   }
 
   Future<void> _editGoal(BuildContext context, {required bool isYear}) async {
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      controller,
+      reason: '验证身份以修改存钱目标',
+    );
+    if (!allowed || !context.mounted) return;
     final current = isYear
         ? controller.yearGoalCents
         : controller.monthGoalCents;
@@ -205,6 +212,12 @@ class SavingsPage extends StatelessWidget {
   }
 
   Future<void> _editTotalAssets(BuildContext context) async {
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      controller,
+      reason: '验证身份以核对总资产',
+    );
+    if (!allowed || !context.mounted) return;
     final current = controller.totalAssetsCents;
     final text = TextEditingController(
       text: current > 0 ? Money.inputValue(current) : '',

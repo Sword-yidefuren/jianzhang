@@ -101,8 +101,10 @@ class PrivacyLockService {
     shared = PrivacyLockService();
   }
 
-  /// 请求系统验证以恢复显示账本金额。
-  Future<PrivacyAuthOutcome> verifyToShowAmounts() {
-    return _driver.authenticate(localizedReason: '验证身份以显示账本金额');
+  /// 请求系统验证以恢复显示账本金额，或放行单次受保护操作。
+  Future<PrivacyAuthOutcome> verifyToShowAmounts({
+    String localizedReason = '验证身份以显示账本金额',
+  }) {
+    return _driver.authenticate(localizedReason: localizedReason);
   }
 }
