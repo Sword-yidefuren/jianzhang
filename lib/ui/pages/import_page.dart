@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,7 @@ import '../../domain/bill_importer.dart';
 import '../../state/ledger_controller.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
+import '../widgets/privacy_unlock.dart';
 
 class ImportPage extends StatefulWidget {
   const ImportPage({super.key, required this.controller});
@@ -26,6 +29,12 @@ class _ImportPageState extends State<ImportPage> {
   bool _importing = false;
 
   Future<void> _pickFiles() async {
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      widget.controller,
+      reason: '验证身份以导入账单',
+    );
+    if (!allowed || !mounted) return;
     setState(() {
       _picking = true;
       _errors.clear();
@@ -45,7 +54,12 @@ class _ImportPageState extends State<ImportPage> {
       for (final file in files) {
         try {
           final bytes = await file.readAsBytes();
-          results.add(BillImporter.parseBytes(bytes, fileName: file.name));
+          final fileName = file.name;
+          results.add(
+            await Isolate.run(
+              () => BillImporter.parseBytes(bytes, fileName: fileName),
+            ),
+          );
         } on BillImportException catch (error) {
           errors.add('${file.name}：${error.message}');
         } on PlatformException catch (error) {
@@ -698,7 +712,9 @@ class _PossibleDuplicatesCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            '已有手记：${duplicates[i].existing.title} · ${duplicates[i].existing.occurredAt.month}月${duplicates[i].existing.occurredAt.day}日 · ${duplicates[i].existing.account}',
+                            hidden
+                                ? '已有手记（已隐藏）'
+                                : '已有手记：${duplicates[i].existing.title} · ${duplicates[i].existing.occurredAt.month}月${duplicates[i].existing.occurredAt.day}日 · ${duplicates[i].existing.account}',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: AppColors.faint,

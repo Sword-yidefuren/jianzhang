@@ -245,7 +245,7 @@ class EntryTile extends StatelessWidget {
           amountLabel,
           style: AppTheme.numeric(
             size: dense ? 16 : 18,
-            color: isExpense ? AppColors.ink : AppColors.income,
+            color: (hideAmount || isExpense) ? AppColors.ink : AppColors.income,
             letterSpacing: -0.3,
           ),
         ),

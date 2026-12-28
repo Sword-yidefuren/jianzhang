@@ -18,6 +18,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  final GlobalKey _stackKey = GlobalKey();
   int _index = 0;
 
   List<Widget> _buildPages() => [
@@ -40,7 +41,11 @@ class _AppShellState extends State<AppShell> {
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
-        final body = IndexedStack(index: _index, children: _buildPages());
+        final body = IndexedStack(
+          key: _stackKey,
+          index: _index,
+          children: _buildPages(),
+        );
         if (!wide) {
           return Scaffold(
             body: body,

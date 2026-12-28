@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 简账深色启动页：避免深色模式下首帧闪白 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="#181C1A" />
+    </item>
+</layer-list>

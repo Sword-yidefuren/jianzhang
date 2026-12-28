@@ -35,27 +35,38 @@ class CategoryDonut extends StatelessWidget {
             size: Size.square(size),
             painter: _DonutPainter(totals: totals, totalCents: totalCents),
           ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                direction == EntryDirection.expense ? '支出' : '收入',
-                style: TextStyle(
-                  fontSize: 12,
-                  letterSpacing: 1.6,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.muted,
+          SizedBox(
+            width: size * 0.66,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    direction == EntryDirection.expense ? '支出' : '收入',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 12,
+                      letterSpacing: 1.6,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                hideAmount ? '••••' : Money.format(totalCents),
-                style: AppTheme.numeric(
-                  size: size < 130 ? 18 : 20,
-                  color: AppColors.ink,
+                const SizedBox(height: 5),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    hideAmount ? '••••' : Money.format(totalCents),
+                    maxLines: 1,
+                    style: AppTheme.numeric(
+                      size: size < 130 ? 18 : 20,
+                      color: AppColors.ink,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

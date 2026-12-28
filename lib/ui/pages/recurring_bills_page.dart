@@ -20,6 +20,8 @@ class RecurringBillsPage extends StatelessWidget {
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        Theme.of(context);
+        MediaQuery.platformBrightnessOf(context);
         final today = dateOnly(DateTime.now());
         final hidden = controller.amountsHidden;
         final monthPlans = controller.plannedBillsForMonth(today, today: today);
@@ -31,7 +33,7 @@ class RecurringBillsPage extends StatelessWidget {
         final upcoming = RecurringSchedule.instancesInRange(
           rules: controller.recurringRules,
           records: controller.recurringRecords,
-          from: monthStart(today),
+          from: today.subtract(const Duration(days: 31)),
           to: today.add(const Duration(days: 30)),
           today: today,
         ).where((item) => item.isUnresolved).toList();
@@ -88,9 +90,13 @@ class RecurringBillsPage extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      hidden ? '••••' : Money.format(monthPendingCents),
-                      style: AppTheme.numeric(size: 32, letterSpacing: -1.0),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        hidden ? '••••' : Money.format(monthPendingCents),
+                        style: AppTheme.numeric(size: 32, letterSpacing: -1.0),
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(

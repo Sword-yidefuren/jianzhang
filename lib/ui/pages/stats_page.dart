@@ -3,12 +3,31 @@ import 'package:flutter/material.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/ledger_entry.dart';
+import '../../data/ledger_store.dart';
 import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
 import '../theme.dart';
 import '../widgets/category_chart.dart';
 import '../widgets/components.dart';
 import '../widgets/trend_chart.dart';
+
+class _StatsSnapshot {
+  const _StatsSnapshot({
+    required this.summary,
+    required this.totals,
+    required this.extremes,
+    required this.trend,
+    required this.totalCents,
+    required this.entryCount,
+  });
+
+  final LedgerSummary summary;
+  final List<CategoryTotal> totals;
+  final PeriodExtremes extremes;
+  final List<MonthTotal> trend;
+  final int totalCents;
+  final int entryCount;
+}
 
 class StatsPage extends StatefulWidget {
   const StatsPage({super.key, required this.controller});
@@ -24,35 +43,70 @@ class _StatsPageState extends State<StatsPage> {
   bool _yearView = false;
   int _year = DateTime.now().year;
 
-  @override
-  Widget build(BuildContext context) {
-    final controller = widget.controller;
+  (int, bool, int, EntryDirection, DateTime)? _cacheKey;
+  _StatsSnapshot? _snapshot;
+
+  _StatsSnapshot _resolveSnapshot(LedgerController controller) {
+    final key = (
+      controller.revision,
+      _yearView,
+      _year,
+      _direction,
+      controller.selectedMonth,
+    );
+    final cached = _snapshot;
+    if (cached != null && _cacheKey == key) return cached;
+
     final summary = _yearView
         ? controller.store.summaryForYear(_year)
         : controller.summary;
-    final sourceEntries = _yearView
-        ? controller.store.entriesForYear(_year)
-        : controller.allMonthEntries;
-    final entries = sourceEntries
-        .where((entry) => entry.direction == _direction)
-        .toList();
-    final totalCents = entries.fold(0, (sum, entry) => sum + entry.amountCents);
+    final totals = _yearView
+        ? controller.store.categoryTotalsForYear(_year, _direction)
+        : controller.categoryTotalsFor(_direction);
+    final extremes = _yearView
+        ? controller.store.periodExtremesForYear(_year, _direction)
+        : controller.store.periodExtremesForMonth(
+            controller.selectedMonth,
+            _direction,
+          );
+    final trend = _yearView
+        ? controller.store.monthlyTotalsForYear(_year)
+        : controller.trend;
+    final totalCents = _direction == EntryDirection.expense
+        ? summary.expenseCents
+        : summary.incomeCents;
+    final entryCount = totals.fold<int>(0, (sum, item) => sum + item.count);
+
+    final snapshot = _StatsSnapshot(
+      summary: summary,
+      totals: totals,
+      extremes: extremes,
+      trend: trend,
+      totalCents: totalCents,
+      entryCount: entryCount,
+    );
+    _cacheKey = key;
+    _snapshot = snapshot;
+    return snapshot;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final snapshot = _resolveSnapshot(controller);
+    final summary = snapshot.summary;
+    final totalCents = snapshot.totalCents;
+    final entryCount = snapshot.entryCount;
+    final extremes = snapshot.extremes;
+    final totals = snapshot.totals;
+    final trend = snapshot.trend;
     final days = _yearView
         ? _yearDays
         : (controller.isCurrentMonth
               ? DateTime.now().day
               : daysInMonth(controller.selectedMonth));
     final dailyAverage = days <= 0 ? 0 : (totalCents / days).round();
-    final biggest = entries.isEmpty
-        ? null
-        : entries.reduce((a, b) => a.amountCents >= b.amountCents ? a : b);
-    final totals = _yearView
-        ? controller.store.categoryTotalsForYear(_year, _direction)
-        : controller.categoryTotalsFor(_direction);
-    final trend = _yearView
-        ? controller.store.monthlyTotalsForYear(_year)
-        : controller.trend;
-  final bool hidden = controller.amountsHidden;
+    final bool hidden = controller.amountsHidden;
     final periodLabel = _yearView
         ? '$_year年'
         : monthLabel(controller.selectedMonth);
@@ -61,7 +115,11 @@ class _StatsPageState extends State<StatsPage> {
       children: [
         PageHeader(title: '统计'),
         const SizedBox(height: 18),
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
           children: [
             _RangeToggle(
               yearView: _yearView,
@@ -70,7 +128,6 @@ class _StatsPageState extends State<StatsPage> {
                 if (value) _year = controller.selectedMonth.year;
               }),
             ),
-            const Spacer(),
             _StatsToggle(
               value: _direction,
               onChanged: (value) => setState(() => _direction = value),
@@ -98,7 +155,7 @@ class _StatsPageState extends State<StatsPage> {
                 onCurrent: () => controller.goToMonth(DateTime.now()),
               ),
             Text(
-              '${entries.length} 笔',
+              '$entryCount 笔',
               style: TextStyle(fontSize: 11, color: AppColors.faint),
             ),
           ],
@@ -118,7 +175,7 @@ class _StatsPageState extends State<StatsPage> {
                         Text(
                           _yearView
                               ? '$_year年${_direction.label}'
-                              : '本月${_direction.label}',
+                              : '${controller.isCurrentMonth ? '本月' : '当月'}${_direction.label}',
                           style: TextStyle(
                             fontSize: 10.5,
                             letterSpacing: 1.2,
@@ -141,7 +198,7 @@ class _StatsPageState extends State<StatsPage> {
                     ),
                   ),
                   SoftTag(
-                    label: '${entries.length} 笔',
+                    label: '$entryCount 笔',
                     color: AppColors.muted,
                     background: AppColors.paperDeep,
                   ),
@@ -161,17 +218,17 @@ class _StatsPageState extends State<StatsPage> {
                   Expanded(
                     child: MetricCell(
                       label: '最大单笔',
-                      value: biggest == null
+                      value: extremes.biggestCents == null
                           ? '—'
                           : hidden
                           ? '••••'
-                          : Money.format(biggest.amountCents),
+                          : Money.format(extremes.biggestCents!),
                     ),
                   ),
                   Expanded(
                     child: MetricCell(
                       label: '记账天数',
-                      value: '${_activeDays(entries)} 天',
+                      value: '${extremes.activeDays} 天',
                       align: CrossAxisAlignment.end,
                     ),
                   ),
@@ -275,25 +332,14 @@ class _StatsPageState extends State<StatsPage> {
 
   int get _yearDays {
     final now = DateTime.now();
-    final start = DateTime(_year);
+    final start = DateTime.utc(_year);
     if (_year == now.year) {
-      return now.difference(start).inDays + 1;
+      return DateTime.utc(now.year, now.month, now.day)
+              .difference(start)
+              .inDays +
+          1;
     }
-    return DateTime(_year + 1).difference(start).inDays;
-  }
-
-  int _activeDays(List<LedgerEntry> entries) {
-    final days = <int>{};
-    for (final entry in entries) {
-      days.add(
-        DateTime(
-          entry.occurredAt.year,
-          entry.occurredAt.month,
-          entry.occurredAt.day,
-        ).millisecondsSinceEpoch,
-      );
-    }
-    return days.length;
+    return DateTime.utc(_year + 1).difference(start).inDays;
   }
 }
 

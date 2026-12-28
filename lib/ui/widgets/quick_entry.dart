@@ -37,6 +37,10 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
   late final VoiceService _voice;
   ParsedEntry? _parsed;
   bool _ownsSession = false;
+  bool _hasUsedVoice = false;
+  bool _displayError = false;
+  String? _sessionError;
+  bool _incompleteReview = false;
   bool _appliedVoice = false;
   bool _holding = false;
   String _draft = '';
@@ -56,7 +60,7 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _voice.removeListener(_voiceChanged);
-    if (_ownsSession) unawaited(_voice.cancel());
+    if (_ownsSession && _voice.busy) unawaited(_voice.cancel());
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -78,31 +82,48 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
 
   void _voiceChanged() {
     if (!mounted || !_ownsSession) return;
-    if (_voice.phase == VoicePhase.review && !_appliedVoice) {
-      _appliedVoice = true;
-      final start = _selection.isValid
-          ? _selection.start.clamp(0, _draft.length)
-          : _draft.length;
-      final end = _selection.isValid
-          ? _selection.end.clamp(start, _draft.length)
-          : start;
-      final words = _voice.transcript;
-      final before = _draft.substring(0, start);
-      final after = _draft.substring(end);
-      final prefix = before.isNotEmpty && !before.endsWith(' ')
-          ? '$before '
-          : before;
-      final suffix = after.isNotEmpty && !after.startsWith(' ')
-          ? ' $after'
-          : after;
-      final merged = '$prefix$words$suffix';
-      _text.value = TextEditingValue(
-        text: merged,
-        selection: TextSelection.collapsed(
-          offset: prefix.length + words.length,
-        ),
-      );
-      _parsed = QuickParser.parse(merged, defaultAccount: '微信');
+    final phase = _voice.phase;
+    if (phase == VoicePhase.review) {
+      if (!_appliedVoice) {
+        _appliedVoice = true;
+        final start = _selection.isValid
+            ? _selection.start.clamp(0, _draft.length)
+            : _draft.length;
+        final end = _selection.isValid
+            ? _selection.end.clamp(start, _draft.length)
+            : start;
+        final words = _voice.transcript;
+        final before = _draft.substring(0, start);
+        final after = _draft.substring(end);
+        final prefix = before.isNotEmpty && !before.endsWith(' ')
+            ? '$before '
+            : before;
+        final suffix = after.isNotEmpty && !after.startsWith(' ')
+            ? ' $after'
+            : after;
+        final merged = '$prefix$words$suffix';
+        _text.value = TextEditingValue(
+          text: merged,
+          selection: TextSelection.collapsed(
+            offset: prefix.length + words.length,
+          ),
+        );
+        _parsed = QuickParser.parse(merged, defaultAccount: '微信');
+      }
+      _incompleteReview = !_voice.isFinal;
+      _displayError = false;
+      _sessionError = null;
+      _ownsSession = false;
+      _holding = false;
+    } else if (phase == VoicePhase.error) {
+      _displayError = true;
+      _sessionError = _voice.error;
+      _incompleteReview = false;
+      _ownsSession = false;
+      _holding = false;
+    } else if (phase == VoicePhase.idle) {
+      _ownsSession = false;
+      _holding = false;
     }
     setState(() {});
   }
@@ -111,6 +132,10 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
     if (_voice.busy) return;
     _holding = held;
     _ownsSession = true;
+    _hasUsedVoice = true;
+    _displayError = false;
+    _sessionError = null;
+    _incompleteReview = false;
     _appliedVoice = false;
     _draft = _text.text;
     _selection = _text.selection;
@@ -128,12 +153,23 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
 
   void _cancelVoice() {
     _holding = false;
-    unawaited(_voice.cancel());
+    _displayError = false;
+    _sessionError = null;
+    _incompleteReview = false;
+    final shouldCancel = _ownsSession && _voice.busy;
+    _ownsSession = false;
+    if (shouldCancel) {
+      unawaited(_voice.cancel());
+    }
+    if (mounted) setState(() {});
   }
 
   void _onChanged(String value) {
     setState(() {
       _saveError = null;
+      _displayError = false;
+      _sessionError = null;
+      _incompleteReview = false;
       _parsed = QuickParser.parse(value, defaultAccount: '微信');
     });
   }
@@ -180,7 +216,12 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
         ),
       );
       _text.clear();
-      setState(() => _parsed = null);
+      setState(() {
+        _parsed = null;
+        _displayError = false;
+        _sessionError = null;
+        _incompleteReview = false;
+      });
       widget.onSaved?.call();
     } catch (_) {
       setState(() => _saveError = '保存失败，文字已保留，请重试');
@@ -191,48 +232,14 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
     String title,
     String value, {
     bool amount = false,
-  }) async {
-    final controller = TextEditingController(text: value);
-    String? error;
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) {
-          void confirm() {
-            final text = controller.text.trim();
-            if (amount && (Money.tryParseToCents(text) ?? 0) <= 0) {
-              update(() => error = '请输入大于 0 的金额，最多两位小数');
-              return;
-            }
-            Navigator.pop(context, text);
-          }
-
-          return AlertDialog(
-            title: Text(title),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              keyboardType: amount
-                  ? const TextInputType.numberWithOptions(decimal: true)
-                  : TextInputType.text,
-              decoration: InputDecoration(errorText: error),
-              onSubmitted: (_) => confirm(),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消'),
-              ),
-              FilledButton(onPressed: confirm, child: const Text('确定')),
-            ],
-          );
-        },
-      ),
-    );
-    // The dialog's closing animation may still use its controller.
-    Future<void>.delayed(const Duration(milliseconds: 200), controller.dispose);
-    return result;
-  }
+  }) => showDialog<String>(
+    context: context,
+    builder: (_) => _QuickTextDialog(
+      title: title,
+      initialValue: value,
+      amount: amount,
+    ),
+  );
 
   Future<String?> _choose(String title, List<String> values, String current) =>
       showDialog<String>(
@@ -353,7 +360,9 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final parsed = _parsed;
     final active = _ownsSession && _voice.busy;
-    final phase = _ownsSession ? _voice.phase : VoicePhase.idle;
+    final phase = _ownsSession
+        ? _voice.phase
+        : (_displayError ? VoicePhase.error : VoicePhase.idle);
     final empty = _text.text.isEmpty;
     final field = TextField(
       key: const Key('quick-entry-input'),
@@ -361,7 +370,7 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
       focusNode: _focus,
       autofocus: widget.autofocus,
       readOnly: active,
-      enableInteractiveSelection: !empty,
+      enableInteractiveSelection: true,
       minLines: 1,
       maxLines: 3,
       textInputAction: TextInputAction.done,
@@ -375,7 +384,7 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_ownsSession) ...[
+        if (_ownsSession || _displayError || _hasUsedVoice) ...[
           Row(
             children: [
               Expanded(
@@ -403,7 +412,7 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
           onPointerUp: (_) => _releaseVoice(),
           onPointerCancel: (_) => _cancelVoice(),
           child: GestureDetector(
-            onLongPressStart: empty || _holding
+            onLongPressStart: (!_focus.hasFocus || _holding)
                 ? (_) => _startVoice(held: true)
                 : null,
             onLongPressEnd: (_) => _releaseVoice(),
@@ -428,30 +437,36 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
             ),
             Tooltip(
               message: active ? '结束语音' : '说话：轻点开始，或按住',
-              child: GestureDetector(
-                onLongPressStart: (_) => _startVoice(held: true),
-                onLongPressEnd: (_) => _releaseVoice(),
-                onLongPressMoveUpdate: (event) {
-                  if (event.offsetFromOrigin.dy < -48) _cancelVoice();
+              child: Listener(
+                onPointerUp: (_) => _releaseVoice(),
+                onPointerCancel: (_) {
+                  if (_holding) _cancelVoice();
                 },
-                child: IconButton(
-                  key: const Key('voice-button'),
-                  onPressed: phase == VoicePhase.finalizing
-                      ? null
-                      : () {
-                          if (active) {
-                            unawaited(_voice.stop());
-                          } else {
-                            unawaited(_startVoice());
-                          }
-                        },
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
-                  icon: Icon(
-                    active ? Icons.stop_rounded : Icons.mic_none_rounded,
-                    color: AppColors.accent,
+                child: GestureDetector(
+                  onLongPressStart: (_) => _startVoice(held: true),
+                  onLongPressEnd: (_) => _releaseVoice(),
+                  onLongPressMoveUpdate: (event) {
+                    if (event.offsetFromOrigin.dy < -48) _cancelVoice();
+                  },
+                  child: IconButton(
+                    key: const Key('voice-button'),
+                    onPressed: phase == VoicePhase.finalizing
+                        ? null
+                        : () {
+                            if (active) {
+                              unawaited(_voice.stop());
+                            } else {
+                              unawaited(_startVoice());
+                            }
+                          },
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    icon: Icon(
+                      active ? Icons.stop_rounded : Icons.mic_none_rounded,
+                      color: AppColors.accent,
+                    ),
                   ),
                 ),
               ),
@@ -479,7 +494,7 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
                       VoicePhase.listening =>
                         _holding ? '请说话 · 松开结束' : '请说话 · 点停止结束',
                       VoicePhase.finalizing => '正在整理最后几个字…',
-                      _ => _voice.error ?? '没听清，请重试',
+                      _ => _sessionError ?? _voice.error ?? '没听清，请重试',
                     },
                     style: TextStyle(
                       color: phase == VoicePhase.error
@@ -588,7 +603,7 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
               TextButton(onPressed: _editAmount, child: const Text('补金额')),
             ],
           ),
-        if (_ownsSession && phase == VoicePhase.review && !_voice.isFinal)
+        if (_incompleteReview && !active)
           Text(
             '结果尚未完整确认，请核对',
             style: TextStyle(fontSize: 12, color: AppColors.muted),
@@ -608,6 +623,73 @@ class _QuickEntryState extends State<QuickEntry> with WidgetsBindingObserver {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _QuickTextDialog extends StatefulWidget {
+  const _QuickTextDialog({
+    required this.title,
+    required this.initialValue,
+    required this.amount,
+  });
+
+  final String title;
+  final String initialValue;
+  final bool amount;
+
+  @override
+  State<_QuickTextDialog> createState() => _QuickTextDialogState();
+}
+
+class _QuickTextDialogState extends State<_QuickTextDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final text = _controller.text.trim();
+    if (widget.amount && (Money.tryParseToCents(text) ?? 0) <= 0) {
+      setState(() => _error = '请输入大于 0 的金额，最多两位小数');
+      return;
+    }
+    Navigator.pop(context, text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        keyboardType: widget.amount
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        decoration: InputDecoration(errorText: _error),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _confirm(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _confirm, child: const Text('确定')),
       ],
     );
   }

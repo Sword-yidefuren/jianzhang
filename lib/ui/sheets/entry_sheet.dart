@@ -94,6 +94,7 @@ class _EntryFormState extends State<EntryForm> {
   final _amountFocus = FocusNode();
   final _merchantFocus = FocusNode();
   String? _amountError;
+  bool _saving = false;
 
   bool get _editing => widget.entry != null;
 
@@ -153,11 +154,16 @@ class _EntryFormState extends State<EntryForm> {
   }
 
   Future<void> _pickDate() async {
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime(2100, 12, 31);
+    final initialDate = _date.isBefore(firstDate)
+        ? firstDate
+        : (_date.isAfter(lastDate) ? lastDate : _date);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(2000),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
       helpText: '选择日期',
       cancelText: '取消',
       confirmText: '确定',
@@ -175,12 +181,14 @@ class _EntryFormState extends State<EntryForm> {
   }
 
   void _save() {
+    if (_saving) return;
     final cents = Money.tryParseToCents(_amountController.text);
     if (cents == null || cents <= 0) {
       setState(() => _amountError = '请输入大于 0 的金额');
       _amountFocus.requestFocus();
       return;
     }
+    _saving = true;
     if (_editing) {
       widget.controller.updateEntry(
         widget.entry!.copyWith(
@@ -497,7 +505,8 @@ class _EntryFormState extends State<EntryForm> {
               width: double.infinity,
               child: FilledButton(
                 onPressed:
-                    (Money.tryParseToCents(_amountController.text) ?? 0) > 0
+                    !_saving &&
+                        (Money.tryParseToCents(_amountController.text) ?? 0) > 0
                     ? _save
                     : null,
                 style: FilledButton.styleFrom(

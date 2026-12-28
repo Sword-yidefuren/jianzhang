@@ -21,6 +21,7 @@ Future<void> main() async {
   Object? lastError;
   StackTrace? lastStack;
   for (final path in await _databasePaths()) {
+    final existed = File(path).existsSync();
     try {
       File(path).parent.createSync(recursive: true);
       final store = LedgerStore.open(path);
@@ -32,7 +33,7 @@ Future<void> main() async {
     } catch (error, stack) {
       lastError = error;
       lastStack = stack;
-      if (!_isAccessFailure(error)) break;
+      if (!_isAccessFailure(error, existed: existed)) break;
     }
   }
 
@@ -70,10 +71,11 @@ Future<List<String>> _databasePaths() async {
   return paths;
 }
 
-bool _isAccessFailure(Object error) {
+bool _isAccessFailure(Object error, {required bool existed}) {
   if (error is FileSystemException) return true;
   if (error is SqliteException) {
     final code = error.resultCode;
+    if (existed && code == 5) return false;
     return code == 5 || code == 8 || code == 14;
   }
   return false;

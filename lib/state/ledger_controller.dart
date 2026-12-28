@@ -68,7 +68,8 @@ class ImportPlan {
 class LedgerController extends ChangeNotifier {
   LedgerController(this.store, {DateTime? now})
     : _selectedMonth = monthStart(now ?? DateTime.now()),
-      _selectedDay = dateOnly(now ?? DateTime.now()) {
+      _selectedDay = dateOnly(now ?? DateTime.now()),
+      _lastActiveDay = dateOnly(now ?? DateTime.now()) {
     _loadSettings();
     _ensureAutoSalary(now ?? DateTime.now());
     refresh();
@@ -78,6 +79,7 @@ class LedgerController extends ChangeNotifier {
 
   DateTime _selectedMonth;
   DateTime _selectedDay;
+  DateTime _lastActiveDay;
   EntryDirection? _filter;
   String _search = '';
 
@@ -86,8 +88,13 @@ class LedgerController extends ChangeNotifier {
   List<LedgerEntry> _recentEntries = const [];
   List<RecurringRule> _recurringRules = const [];
   List<RecurringOccurrenceRecord> _recurringRecords = const [];
+  bool _recurringDirty = true;
+  int? _nextPlannedCacheDayKey;
+  PlannedBillInstance? _nextPlannedCacheValue;
+  bool _hasNextPlannedCache = false;
+  int _revision = 0;
   final Map<int, Set<int>> _activeDaysCache = {};
-  final Map<int, List<PlannedBillInstance>> _monthPlannedCache = {};
+  final Map<String, List<PlannedBillInstance>> _monthPlannedCache = {};
   LedgerSummary _summary = const LedgerSummary(
     expenseCents: 0,
     incomeCents: 0,
@@ -142,12 +149,12 @@ class LedgerController extends ChangeNotifier {
   String get chatBgImagePath => _chatBgImagePath;
   int get lockedAssetsCents => totalAssetsCents <= 0
       ? 0
-      : (totalAssetsCents * _lockedAssetPercent / 100).round();
+      : (totalAssetsCents * _lockedAssetPercent + 50) ~/ 100;
   int get movableAssetsCents =>
       totalAssetsCents <= 0 ? 0 : totalAssetsCents - lockedAssetsCents;
   int get monthlyNonEssentialCapCents => movableAssetsCents <= 0
       ? 0
-      : (movableAssetsCents * _nonEssentialPercent / 100).round();
+      : (movableAssetsCents * _nonEssentialPercent + 50) ~/ 100;
   Set<String> get nonEssentialCategories =>
       Set.unmodifiable(_nonEssentialCategories);
   int get currentMonthNonEssentialSpentCents =>
@@ -169,6 +176,7 @@ class LedgerController extends ChangeNotifier {
       : _incomeCategoryTotals;
   List<MonthTotal> get trend => _trend;
   int get totalCount => _totalCount;
+  int get revision => _revision;
   List<RecurringRule> get recurringRules => List.unmodifiable(_recurringRules);
   List<RecurringOccurrenceRecord> get recurringRecords =>
       List.unmodifiable(_recurringRecords);
@@ -227,12 +235,29 @@ class LedgerController extends ChangeNotifier {
     );
     _trend = store.monthlyTotals(_selectedMonth);
     _totalCount = store.totalCount();
-    _recurringRules = store.allRecurringRules();
-    _recurringRecords = store.allRecurringOccurrences();
+    if (_recurringDirty) {
+      _recurringRules = store.allRecurringRules();
+      _recurringRecords = store.allRecurringOccurrences();
+      _recurringDirty = false;
+    }
     _activeDaysCache.clear();
     _monthPlannedCache.clear();
+    _nextPlannedCacheDayKey = null;
+    _nextPlannedCacheValue = null;
+    _hasNextPlannedCache = false;
     _recomputeAssetsAndNonEssential(now);
+    _revision++;
     notifyListeners();
+  }
+
+  /// 应用从后台切回前台时调用；若跨过午夜则补记固定收入并刷新缓存。
+  void handleAppResumed({DateTime? now}) {
+    final currentNow = now ?? DateTime.now();
+    final today = dateOnly(currentNow);
+    if (isSameDay(_lastActiveDay, today)) return;
+    _lastActiveDay = today;
+    _ensureAutoSalary(currentNow);
+    refresh();
   }
 
   void _recomputeAssetsAndNonEssential(DateTime now) {
@@ -294,8 +319,9 @@ class LedgerController extends ChangeNotifier {
   }
 
   void setTotalAssets(int cents, {DateTime? asOf}) {
-    final anchor = dateOnly(asOf ?? DateTime.now());
+    final anchor = asOf ?? DateTime.now();
     _baseAssetsCents = cents < 0 ? 0 : cents;
+    final anchorAt = _baseAssetsCents > 0 ? anchor.toIso8601String() : '';
     if (_baseAssetsCents > 0) {
       _assetsAnchorDate = anchor;
       _assetsAnchorEntryId = store.maxEntryId();
@@ -308,6 +334,7 @@ class LedgerController extends ChangeNotifier {
     store.writeSetting('assets.baseCents', '$_baseAssetsCents');
     store.writeSetting('assets.totalCents', '$_baseAssetsCents');
     store.writeSetting('assets.anchorEntryId', '$_assetsAnchorEntryId');
+    store.writeSetting('assets.anchorAt', anchorAt);
     store.writeSetting('assets.anchorDate', _assetsUpdatedDate);
     store.writeSetting('assets.updatedDate', _assetsUpdatedDate);
     _recomputeAssetsAndNonEssential(DateTime.now());
@@ -379,7 +406,9 @@ class LedgerController extends ChangeNotifier {
         today: today,
       );
     }
-    final key = start.year * 12 + start.month;
+    final now = DateTime.now();
+    final dayKey = now.year * 10000 + now.month * 100 + now.day;
+    final key = '${start.year}-${start.month}@$dayKey';
     return _monthPlannedCache.putIfAbsent(
       key,
       () => RecurringSchedule.instancesInRange(
@@ -387,7 +416,7 @@ class LedgerController extends ChangeNotifier {
         records: _recurringRecords,
         from: start,
         to: end,
-        today: DateTime.now(),
+        today: now,
       ),
     );
   }
@@ -403,11 +432,27 @@ class LedgerController extends ChangeNotifier {
   }
 
   PlannedBillInstance? nextPlannedBill({DateTime? today}) {
-    return RecurringSchedule.nextUpcoming(
+    if (today != null) {
+      return RecurringSchedule.nextUpcoming(
+        rules: _recurringRules,
+        records: _recurringRecords,
+        today: today,
+      );
+    }
+    final now = DateTime.now();
+    final key = now.year * 10000 + now.month * 100 + now.day;
+    if (_hasNextPlannedCache && _nextPlannedCacheDayKey == key) {
+      return _nextPlannedCacheValue;
+    }
+    final value = RecurringSchedule.nextUpcoming(
       rules: _recurringRules,
       records: _recurringRecords,
-      today: today ?? DateTime.now(),
+      today: now,
     );
+    _nextPlannedCacheDayKey = key;
+    _nextPlannedCacheValue = value;
+    _hasNextPlannedCache = true;
+    return value;
   }
 
   int pendingPlannedCentsForMonth(DateTime month, {DateTime? today}) {
@@ -478,12 +523,14 @@ class LedgerController extends ChangeNotifier {
 
   int addRecurringRule(RecurringRule rule) {
     final id = store.insertRecurringRule(rule);
+    _recurringDirty = true;
     refresh();
     return id;
   }
 
   void updateRecurringRule(RecurringRule rule) {
     store.updateRecurringRule(rule.copyWith(updatedAt: DateTime.now()));
+    _recurringDirty = true;
     refresh();
   }
 
@@ -493,11 +540,13 @@ class LedgerController extends ChangeNotifier {
     store.updateRecurringRule(
       rule.copyWith(active: active, updatedAt: DateTime.now()),
     );
+    _recurringDirty = true;
     refresh();
   }
 
   void deleteRecurringRule(int ruleId) {
     store.deleteRecurringRule(ruleId);
+    _recurringDirty = true;
     refresh();
   }
 
@@ -543,6 +592,7 @@ class LedgerController extends ChangeNotifier {
         updatedAt: now,
       ),
     );
+    _recurringDirty = true;
     refresh();
     return entryId;
   }
@@ -560,6 +610,7 @@ class LedgerController extends ChangeNotifier {
         updatedAt: DateTime.now(),
       ),
     );
+    _recurringDirty = true;
     refresh();
   }
 
@@ -576,6 +627,7 @@ class LedgerController extends ChangeNotifier {
         updatedAt: DateTime.now(),
       ),
     );
+    _recurringDirty = true;
     refresh();
   }
 
@@ -583,12 +635,14 @@ class LedgerController extends ChangeNotifier {
     final ruleId = instance.rule.id;
     if (ruleId == null) throw ArgumentError('计划规则必须带 id');
     store.deleteRecurringOccurrence(ruleId, instance.periodKey);
+    _recurringDirty = true;
     refresh();
   }
 
   void saveSalarySettings({required bool enabled, required int cents}) {
     final now = DateTime.now();
     final currentMonth = monthStart(now);
+    final wasEnabled = _salaryEnabled;
     _salaryEnabled = enabled;
     _salaryCents = cents < 0 ? 0 : cents;
     store.writeSetting('salary.enabled', enabled ? '1' : '0');
@@ -598,6 +652,10 @@ class LedgerController extends ChangeNotifier {
       if (_salaryStartMonth == null) {
         _salaryStartMonth = _monthKey(currentMonth);
         store.writeSetting('salary.startMonth', _salaryStartMonth!);
+      }
+      if (!wasEnabled && _salaryLastMonth != null) {
+        _salaryLastMonth = _monthKey(addMonths(currentMonth, -1));
+        store.writeSetting('salary.lastMonth', _salaryLastMonth!);
       }
       final key = 'auto-salary:${_monthKey(currentMonth)}';
       final existing = store.entryByExternal('auto_salary', key);
@@ -631,16 +689,22 @@ class LedgerController extends ChangeNotifier {
         store.readSetting('assets.totalCents');
     _baseAssetsCents = int.tryParse(rawBase ?? '') ?? 0;
     _assetsUpdatedDate = store.readSetting('assets.updatedDate') ?? '';
-    final rawAnchorDate =
-        store.readSetting('assets.anchorDate') ?? _assetsUpdatedDate;
-    final parsedAnchor = DateTime.tryParse(rawAnchorDate);
-    _assetsAnchorDate = parsedAnchor == null ? null : dateOnly(parsedAnchor);
+    final rawAnchorAt = store.readSetting('assets.anchorAt');
+    final rawAnchorDate = (rawAnchorAt != null && rawAnchorAt.isNotEmpty)
+        ? rawAnchorAt
+        : (store.readSetting('assets.anchorDate') ?? _assetsUpdatedDate);
+    _assetsAnchorDate = DateTime.tryParse(rawAnchorDate);
     final rawAnchorId = store.readSetting('assets.anchorEntryId');
+    final maxId = store.maxEntryId();
     if (rawAnchorId != null) {
       _assetsAnchorEntryId = int.tryParse(rawAnchorId) ?? 0;
+      if (_baseAssetsCents > 0 && _assetsAnchorEntryId > maxId) {
+        _assetsAnchorEntryId = maxId;
+        store.writeSetting('assets.anchorEntryId', '$_assetsAnchorEntryId');
+      }
     } else if (_baseAssetsCents > 0) {
       // 升级自静态总资产版本时，把锚点设为当前最大 id，避免把历史账目重复计入。
-      _assetsAnchorEntryId = store.maxEntryId();
+      _assetsAnchorEntryId = maxId;
       store.writeSetting('assets.baseCents', '$_baseAssetsCents');
       store.writeSetting('assets.anchorEntryId', '$_assetsAnchorEntryId');
       if (_assetsAnchorDate != null) {
@@ -773,6 +837,7 @@ class LedgerController extends ChangeNotifier {
     final id = store.insert(entry);
     if (!isSameMonth(parsed.occurredAt, _selectedMonth)) {
       _selectedMonth = monthStart(parsed.occurredAt);
+      _selectedDay = dateOnly(parsed.occurredAt);
     }
     refresh();
     return id;
@@ -804,6 +869,7 @@ class LedgerController extends ChangeNotifier {
     );
     if (!isSameMonth(occurredAt, _selectedMonth)) {
       _selectedMonth = monthStart(occurredAt);
+      _selectedDay = dateOnly(occurredAt);
     }
     refresh();
     return id;
@@ -816,24 +882,20 @@ class LedgerController extends ChangeNotifier {
 
   void deleteEntry(int id) {
     store.delete(id);
+    _recurringDirty = true;
     refresh();
   }
 
   ImportPlan buildImportPlan(List<BillParseResult> results) {
     final existingKeys = store.externalKeys();
-    final manualCandidates = store
-        .allEntries()
-        .where(
-          (entry) =>
-              entry.id != null &&
-              (entry.source == 'manual' || entry.source == 'recurring'),
-        )
-        .toList();
     final matchedManualIds = <int>{};
     final seen = <String>{};
+    final candidates = <LedgerEntry>[];
     final entries = <LedgerEntry>[];
     final possibleDuplicates = <PossibleManualDuplicate>[];
     var duplicates = 0;
+    DateTime? minDay;
+    DateTime? maxDay;
 
     for (final result in results) {
       for (final entry in result.entries) {
@@ -842,38 +904,76 @@ class LedgerController extends ChangeNotifier {
           duplicates++;
           continue;
         }
-        LedgerEntry? bestMatch;
-        var bestDayDiff = 2;
-        var bestExactAccount = false;
-        final entryDay = dateOnly(entry.occurredAt);
-        for (final existing in manualCandidates) {
-          final existingId = existing.id!;
-          if (matchedManualIds.contains(existingId)) continue;
-          if (existing.direction != entry.direction) continue;
-          if (existing.amountCents != entry.amountCents) continue;
-          final exactAccount = existing.account == entry.account;
-          if (!exactAccount && existing.account != '其他') continue;
-          final dayDiff =
-              entryDay.difference(dateOnly(existing.occurredAt)).inDays.abs();
-          if (dayDiff > 1) continue;
-          final better =
-              bestMatch == null ||
-              dayDiff < bestDayDiff ||
-              (dayDiff == bestDayDiff && exactAccount && !bestExactAccount);
-          if (better) {
-            bestMatch = existing;
-            bestDayDiff = dayDiff;
-            bestExactAccount = exactAccount;
+        candidates.add(entry);
+        final day = dateOnly(entry.occurredAt);
+        if (minDay == null || day.isBefore(minDay)) minDay = day;
+        if (maxDay == null || day.isAfter(maxDay)) maxDay = day;
+      }
+    }
+
+    if (candidates.isEmpty) {
+      return ImportPlan(
+        results: results,
+        entries: entries,
+        duplicateCount: duplicates,
+        possibleDuplicates: possibleDuplicates,
+      );
+    }
+
+    final rangeFrom = DateTime(minDay!.year, minDay.month, minDay.day - 1);
+    final rangeTo = DateTime(maxDay!.year, maxDay.month, maxDay.day + 1);
+    final manualCandidates = store.entriesInRange(
+      rangeFrom,
+      rangeTo,
+      sources: const ['manual', 'recurring'],
+    );
+    final buckets = <(EntryDirection, int, DateTime), List<LedgerEntry>>{};
+    for (final existing in manualCandidates) {
+      if (existing.id == null) continue;
+      final bucketKey = (
+        existing.direction,
+        existing.amountCents,
+        dateOnly(existing.occurredAt),
+      );
+      buckets.putIfAbsent(bucketKey, () => []).add(existing);
+    }
+
+    for (final entry in candidates) {
+      final entryDay = dateOnly(entry.occurredAt);
+      final prevDay = DateTime(entryDay.year, entryDay.month, entryDay.day - 1);
+      final nextDay = DateTime(entryDay.year, entryDay.month, entryDay.day + 1);
+      LedgerEntry? bestMatch;
+      for (final days in [
+        [entryDay],
+        [prevDay, nextDay],
+      ]) {
+        LedgerEntry? fallbackMatch;
+        for (final day in days) {
+          final bucket = buckets[(entry.direction, entry.amountCents, day)];
+          if (bucket == null) continue;
+          for (final existing in bucket) {
+            final existingId = existing.id!;
+            if (matchedManualIds.contains(existingId)) continue;
+            if (existing.account == entry.account) {
+              bestMatch = existing;
+              break;
+            }
+            if (fallbackMatch == null && existing.account == '其他') {
+              fallbackMatch = existing;
+            }
           }
+          if (bestMatch != null) break;
         }
-        if (bestMatch != null) {
-          matchedManualIds.add(bestMatch.id!);
-          possibleDuplicates.add(
-            PossibleManualDuplicate(imported: entry, existing: bestMatch),
-          );
-        } else {
-          entries.add(entry);
-        }
+        bestMatch ??= fallbackMatch;
+        if (bestMatch != null) break;
+      }
+      if (bestMatch != null) {
+        matchedManualIds.add(bestMatch.id!);
+        possibleDuplicates.add(
+          PossibleManualDuplicate(imported: entry, existing: bestMatch),
+        );
+      } else {
+        entries.add(entry);
       }
     }
     return ImportPlan(
@@ -907,6 +1007,7 @@ class LedgerController extends ChangeNotifier {
 
   void clearAll() {
     store.deleteAll();
+    _recurringDirty = true;
     refresh();
   }
 
@@ -915,8 +1016,10 @@ class LedgerController extends ChangeNotifier {
     final now = DateTime.now();
     _selectedMonth = monthStart(now);
     _selectedDay = dateOnly(now);
+    _lastActiveDay = dateOnly(now);
     _filter = null;
     _search = '';
+    _recurringDirty = true;
     _ensureAutoSalary(now);
     refresh();
   }

@@ -2,13 +2,22 @@
 String normalizeSpokenMoney(String text) {
   const number = r'[零〇一二两三四五六七八九十百千万\d]+';
   const digit = r'[零〇一二两三四五六七八九\d]';
+  const unitStop =
+      r'[\d零〇一二两三四五六七八九十百千万个人杯份次天年月日号点斤克升米楼室折块元瓶盒包袋件双套本张台只条把辆间%％]'
+      r'|小时|分钟|公里|km|kg';
   final pattern = RegExp(
     // Match the whole decimal, including zero-prefixed cents. Never restart
     // inside a number when a decimal has more than two places.
     r'(?<![零〇一二两三四五六七八九十百千万\d.．点])'
     '($number(?:[.．点]$digit+)?)'
     r'(?:块钱|块|元)'
-    '($digit(?:毛|角)(?:$digit分?)?|$digit分|$digit(?:$digit分?)?)?',
+    '('
+    '$digit(?:毛|角)(?:$digit分?)?'
+    '|$digit(?:$digit)?分'
+    '|$digit$digit(?!$unitStop)'
+    '|$digit(?!$unitStop)'
+    ')?',
+    caseSensitive: false,
   );
   return text.replaceAllMapped(pattern, (match) {
     final main = match.group(1)!;

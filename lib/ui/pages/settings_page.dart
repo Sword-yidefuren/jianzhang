@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:csv/csv.dart';
@@ -79,6 +80,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _restoreLedger() async {
     if (_backingUp || _restoring) return;
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      widget.controller,
+      reason: '验证身份以从备份恢复账本',
+    );
+    if (!allowed || !mounted) return;
     setState(() => _restoring = true);
     File? tempFile;
     try {
@@ -181,29 +188,47 @@ class _SettingsPageState extends State<SettingsPage> {
           .showSnackBar(const SnackBar(content: Text('还没有账目可以导出')));
       return;
     }
-    setState(() => _exporting = true);
-    try {
-      final rows = <List<dynamic>>[
-        ['日期', '类型', '分类', '金额(元)', '账户', '商家', '备注', '来源', '交易单号'],
-        for (final entry in entries)
-          [
-            csvTimestamp(entry.occurredAt),
+    final rawRows = entries
+        .map(
+          (entry) => <Object>[
+            entry.occurredAt,
             entry.direction.label,
             entry.category,
-            (entry.amountCents / 100).toStringAsFixed(2),
+            entry.amountCents,
             entry.account,
             entry.merchant,
             entry.note,
             entry.sourceLabel,
             entry.externalId ?? '',
           ],
-      ];
-      final csvText = Csv(
-        fieldDelimiter: ',',
-        lineDelimiter: '\n',
-        addBom: true,
-      ).encode(rows);
-      final bytes = Uint8List.fromList(utf8.encode(csvText));
+        )
+        .toList(growable: false);
+    final entryCount = rawRows.length;
+    setState(() => _exporting = true);
+    try {
+      final bytes = await Isolate.run(() {
+        final rows = <List<dynamic>>[
+          ['日期', '类型', '分类', '金额(元)', '账户', '商家', '备注', '来源', '交易单号'],
+          for (final r in rawRows)
+            [
+              csvTimestamp(r[0] as DateTime),
+              r[1] as String,
+              r[2] as String,
+              ((r[3] as int) / 100).toStringAsFixed(2),
+              r[4] as String,
+              r[5] as String,
+              r[6] as String,
+              r[7] as String,
+              r[8] as String,
+            ],
+        ];
+        final csvText = Csv(
+          fieldDelimiter: ',',
+          lineDelimiter: '\n',
+          addBom: true,
+        ).encode(rows);
+        return Uint8List.fromList(utf8.encode(csvText));
+      });
       final uri = await FilePicker.saveFile(
         dialogTitle: '导出账目 CSV',
         fileName: '简账-${compactDate(DateTime.now())}.csv',
@@ -213,7 +238,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (!mounted) return;
       if (uri != null) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('已导出 ${entries.length} 笔账目')));
+            .showSnackBar(SnackBar(content: Text('已导出 $entryCount 笔账目')));
       }
     } catch (error) {
       if (!mounted) return;
@@ -225,6 +250,12 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _clearAll() async {
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      widget.controller,
+      reason: '验证身份以清空所有账目',
+    );
+    if (!allowed || !mounted) return;
     final confirmed = await showConfirmDialog(
       context,
       title: '清空所有账目？',
@@ -272,87 +303,21 @@ class _SettingsPageState extends State<SettingsPage> {
       reason: '验证身份以修改固定月收入',
     );
     if (!allowed || !mounted) return;
-    final amount = TextEditingController(
-      text: controller.salaryCents > 0
-          ? Money.inputValue(controller.salaryCents)
-          : '',
-    );
-    var enabled = controller.salaryEnabled;
-    String? error;
-    var resultCents = controller.salaryCents;
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({bool enabled, int cents})>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('固定月收入'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(child: Text('每月自动计入收入')),
-                  Switch(
-                    value: enabled,
-                    onChanged: (value) => setDialogState(() {
-                      enabled = value;
-                      error = null;
-                    }),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: amount,
-                enabled: enabled,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  prefixText: '¥ ',
-                  labelText: '月收入',
-                  errorText: error,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '开启后每月 1 号自动生成一笔“工资”收入；关闭后不再新增，已生成的收入不会删除。',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.55,
-                  color: AppColors.muted,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (enabled) {
-                  final cents = Money.tryParseToCents(amount.text.trim());
-                  if (cents == null || cents <= 0) {
-                    setDialogState(() => error = '请输入大于 0 的金额');
-                    return;
-                  }
-                  resultCents = cents;
-                }
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        ),
+      builder: (dialogContext) => _SalaryDialog(
+        initialEnabled: controller.salaryEnabled,
+        initialCents: controller.salaryCents,
       ),
     );
-    Future<void>.delayed(const Duration(milliseconds: 400), amount.dispose);
-    if (saved != true || !mounted) return;
-    controller.saveSalarySettings(enabled: enabled, cents: resultCents);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(enabled ? '固定收入已开启' : '固定收入已关闭')));
+    if (result == null || !mounted) return;
+    controller.saveSalarySettings(
+      enabled: result.enabled,
+      cents: result.cents,
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(result.enabled ? '固定收入已开启' : '固定收入已关闭')),
+    );
   }
 
   void _showSyncExplanation() {
@@ -445,11 +410,19 @@ class _SettingsPageState extends State<SettingsPage> {
                 icon: Icons.file_download_outlined,
                 title: '导入微信 / 支付宝账单',
                 subtitle: '官方 CSV / Excel，自动分类与去重',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (context) => ImportPage(controller: controller),
-                  ),
-                ),
+                onTap: () async {
+                  final allowed = await verifyForHiddenSensitiveAction(
+                    context,
+                    controller,
+                    reason: '验证身份以导入微信或支付宝账单',
+                  );
+                  if (!allowed || !context.mounted) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => ImportPage(controller: controller),
+                    ),
+                  );
+                },
               ),
               const Divider(height: 1, indent: 66),
               _SettingRow(
@@ -534,9 +507,113 @@ class _SettingsPageState extends State<SettingsPage> {
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
             title: '隐私与数据',
-            subtitle: '简账 1.9.1',
+            subtitle: '简账 1.9.2',
             onTap: _showPrivacy,
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SalaryDialog extends StatefulWidget {
+  const _SalaryDialog({
+    required this.initialEnabled,
+    required this.initialCents,
+  });
+
+  final bool initialEnabled;
+  final int initialCents;
+
+  @override
+  State<_SalaryDialog> createState() => _SalaryDialogState();
+}
+
+class _SalaryDialogState extends State<_SalaryDialog> {
+  late final TextEditingController _amountController;
+  late bool _enabled;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = widget.initialEnabled;
+    _amountController = TextEditingController(
+      text: widget.initialCents > 0
+          ? Money.inputValue(widget.initialCents)
+          : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('固定月收入'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(child: Text('每月自动计入收入')),
+              Switch(
+                value: _enabled,
+                onChanged: (value) => setState(() {
+                  _enabled = value;
+                  _error = null;
+                }),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _amountController,
+            enabled: _enabled,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              prefixText: '¥ ',
+              labelText: '月收入',
+              errorText: _error,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            '开启后每月 1 号自动生成一笔“工资”收入；关闭后不再新增，已生成的收入不会删除。',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.55,
+              color: AppColors.muted,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () {
+            var cents = widget.initialCents;
+            if (_enabled) {
+              final parsed = Money.tryParseToCents(
+                _amountController.text.trim(),
+              );
+              if (parsed == null || parsed <= 0) {
+                setState(() => _error = '请输入大于 0 的金额');
+                return;
+              }
+              cents = parsed;
+            }
+            Navigator.of(context).pop((enabled: _enabled, cents: cents));
+          },
+          child: const Text('保存'),
         ),
       ],
     );

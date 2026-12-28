@@ -135,6 +135,7 @@ class BillImporter {
 
     final timestamp = now ?? DateTime.now();
     final entries = <LedgerEntry>[];
+    final seenFallbackKeyCount = <String, int>{};
     var totalRows = 0;
     var skippedRows = 0;
 
@@ -163,9 +164,21 @@ class BillImporter {
       final type = index.value(cells, index.type);
       final remark = index.value(cells, index.remark);
       final externalRaw = index.value(cells, index.externalId);
-      final externalId = externalRaw.isEmpty
-          ? _fallbackExternalId(source, occurredAt, amount, merchant, product)
-          : externalRaw;
+      final String externalId;
+      if (externalRaw.isNotEmpty) {
+        externalId = externalRaw;
+      } else {
+        final baseKey = _fallbackExternalId(
+          source,
+          occurredAt,
+          amount,
+          merchant,
+          product,
+        );
+        final count = (seenFallbackKeyCount[baseKey] ?? 0) + 1;
+        seenFallbackKeyCount[baseKey] = count;
+        externalId = count == 1 ? baseKey : '$baseKey#$count';
+      }
 
       final category = classifyCategory(
         '$merchant $product $type $remark',
@@ -250,6 +263,7 @@ class BillImporter {
 
     final timestamp = now ?? DateTime.now();
     final entries = <LedgerEntry>[];
+    final seenKeyCount = <String, int>{};
     var totalRows = 0;
     var skippedRows = 0;
     for (final row in rows.skip(1)) {
@@ -273,10 +287,17 @@ class BillImporter {
       final source = _ownSource(cell(sourceIndex));
       final sourceId = source == BillSource.own ? 'manual' : source.id;
       final externalRaw = cell(externalIndex);
-      final externalId = externalRaw.isNotEmpty
-          ? externalRaw
-          : 'jz:$sourceId:${occurredAt.toIso8601String()}:'
-                '$amount:$merchant:$note';
+      final String externalId;
+      if (externalRaw.isNotEmpty) {
+        externalId = externalRaw;
+      } else {
+        final baseKey =
+            'jz:$sourceId:${occurredAt.toIso8601String()}:'
+            '$amount:$merchant:$note';
+        final count = (seenKeyCount[baseKey] ?? 0) + 1;
+        seenKeyCount[baseKey] = count;
+        externalId = count == 1 ? baseKey : '$baseKey#$count';
+      }
       entries.add(
         LedgerEntry(
           occurredAt: occurredAt,
@@ -408,11 +429,21 @@ class BillImporter {
     // 有些 Excel 把时间存成序列值，例如 45678.5。
     final serial = double.tryParse(raw);
     if (serial == null || serial < 20000 || serial > 80000) return null;
-    return DateTime(
+    final utc = DateTime.utc(
       1899,
       12,
       30,
     ).add(Duration(microseconds: (serial * 86400 * 1000000).round()));
+    return DateTime(
+      utc.year,
+      utc.month,
+      utc.day,
+      utc.hour,
+      utc.minute,
+      utc.second,
+      utc.millisecond,
+      utc.microsecond,
+    );
   }
 
   static String _normalizeHeader(String value) => value

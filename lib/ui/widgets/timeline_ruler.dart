@@ -29,16 +29,22 @@ class TimelineRuler extends StatefulWidget {
 }
 
 class _TimelineRulerState extends State<TimelineRuler> {
-  static final _anchorUtc = DateTime.utc(2020, 1, 1);
+  static final _anchorUtc = DateTime.utc(2000, 1, 1);
+  static const int _maxIndex = 73050;
 
-  static int _indexForDay(DateTime day) =>
-      DateTime.utc(day.year, day.month, day.day).difference(_anchorUtc).inDays;
+  static int _indexForDay(DateTime day) => DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+  ).difference(_anchorUtc).inDays.clamp(0, _maxIndex);
 
-  static DateTime _dayForIndex(int index) => DateTime(2020, 1, 1 + index);
+  static DateTime _dayForIndex(int index) =>
+      DateTime(2000, 1, 1 + index.clamp(0, _maxIndex));
 
   late final PageController _pageController;
   late int _currentIndex;
   bool _programmatic = false;
+  int _animToken = 0;
 
   @override
   void initState() {
@@ -58,6 +64,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
     final distance = (nextIndex - _currentIndex).abs();
     _currentIndex = nextIndex;
     if (!_pageController.hasClients) return;
+    final token = ++_animToken;
     _programmatic = true;
     if (distance <= 14) {
       final duration = Duration(milliseconds: (180 + distance * 28).clamp(180, 440));
@@ -68,11 +75,11 @@ class _TimelineRulerState extends State<TimelineRuler> {
             curve: Curves.easeOutCubic,
           )
           .whenComplete(() {
-            if (mounted) _programmatic = false;
+            if (mounted && token == _animToken) _programmatic = false;
           });
     } else {
       _pageController.jumpToPage(nextIndex);
-      _programmatic = false;
+      if (token == _animToken) _programmatic = false;
     }
   }
 

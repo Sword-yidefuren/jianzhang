@@ -36,6 +36,14 @@ class _InlineMonthCalendarState extends State<InlineMonthCalendar> {
     _viewMonth = monthStart(widget.selectedDay);
   }
 
+  @override
+  void didUpdateWidget(covariant InlineMonthCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!isSameMonth(oldWidget.selectedDay, widget.selectedDay)) {
+      _viewMonth = monthStart(widget.selectedDay);
+    }
+  }
+
   void _shift(int delta) {
     setState(() => _viewMonth = addMonths(_viewMonth, delta));
   }

@@ -74,7 +74,8 @@ class VoiceService extends ChangeNotifier {
   bool slowStart = false;
   bool _initialized = false;
   bool _disposed = false;
-  int _session = 0;
+  int _sessionId = 0;
+  int? _activeSessionId;
   Future<bool>? _initializing;
   Future<void>? _starting;
   Future<void>? _canceling;
@@ -96,7 +97,8 @@ class VoiceService extends ChangeNotifier {
     // Do not overlap native listen calls or reuse callbacks during cancellation.
     if (busy || _starting != null || _disposed) return;
     if (useSystem != null) systemMode = useSystem;
-    final id = ++_session;
+    final id = ++_sessionId;
+    _activeSessionId = null;
     transcript = '';
     error = null;
     isFinal = false;
@@ -123,7 +125,14 @@ class VoiceService extends ChangeNotifier {
     }
   }
 
-  bool _valid(int id) => !_disposed && id == _session;
+  bool _valid(int id) => !_disposed && id == _sessionId;
+
+  bool get _hasActiveSession =>
+      !_disposed &&
+      busy &&
+      _canceling == null &&
+      _activeSessionId != null &&
+      _activeSessionId == _sessionId;
 
   Future<void> _start(int id) async {
     try {
@@ -148,11 +157,20 @@ class VoiceService extends ChangeNotifier {
         _fail('麦克风未授权或设备没有语音服务');
         return;
       }
+      _activeSessionId = id;
       await _engine.listen(
         onDevice: !systemMode,
         onResult: (words, finalResult) {
           if (!_valid(id) || !busy) return;
-          if (words.trim().isNotEmpty) transcript = words.trim();
+          final trimmed = words.trim();
+          if (trimmed.isNotEmpty) {
+            transcript = trimmed;
+            if (phase == VoicePhase.preparing) {
+              _startupTimer?.cancel();
+              _slowTimer?.cancel();
+              phase = VoicePhase.listening;
+            }
+          }
           isFinal = finalResult;
           if (finalResult) {
             _finish();
@@ -171,7 +189,7 @@ class VoiceService extends ChangeNotifier {
   }
 
   void _status(String status) {
-    if (_disposed || !busy) return;
+    if (!_hasActiveSession) return;
     if (status == 'listening' && phase == VoicePhase.preparing) {
       _startupTimer?.cancel();
       _slowTimer?.cancel();
@@ -186,7 +204,7 @@ class VoiceService extends ChangeNotifier {
   }
 
   void _error(String raw) {
-    if (_disposed || !busy) return;
+    if (!_hasActiveSession) return;
     if (raw.contains('permission')) {
       _fail('麦克风未授权，请在系统设置中允许麦克风');
     } else if (raw.contains('no_match') || raw.contains('speech_timeout')) {
@@ -226,6 +244,7 @@ class VoiceService extends ChangeNotifier {
 
   void _finish() {
     if (!busy || _disposed) return;
+    _activeSessionId = null;
     _clearTimers();
     phase = transcript.isEmpty ? VoicePhase.error : VoicePhase.review;
     if (transcript.isEmpty) error = '没听清，原来的文字还在';
@@ -233,7 +252,8 @@ class VoiceService extends ChangeNotifier {
   }
 
   void _fail(String message) {
-    ++_session;
+    ++_sessionId;
+    _activeSessionId = null;
     _clearTimers();
     phase = VoicePhase.error;
     error = message;
@@ -249,7 +269,8 @@ class VoiceService extends ChangeNotifier {
   }
 
   Future<void> cancel() async {
-    ++_session;
+    ++_sessionId;
+    _activeSessionId = null;
     _clearTimers();
     phase = VoicePhase.idle;
     transcript = '';
@@ -267,7 +288,8 @@ class VoiceService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    ++_session;
+    ++_sessionId;
+    _activeSessionId = null;
     _clearTimers();
     unawaited(_cancelNative());
     super.dispose();

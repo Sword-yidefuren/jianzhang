@@ -30,6 +30,13 @@ class ImportWriteResult {
   final int duplicates;
 }
 
+class PeriodExtremes {
+  const PeriodExtremes({this.biggestCents, required this.activeDays});
+
+  final int? biggestCents;
+  final int activeDays;
+}
+
 class LedgerStore {
   LedgerStore._(this._db, {required this.databasePath}) {
     _db.execute('PRAGMA busy_timeout = 5000;');
@@ -135,6 +142,10 @@ class LedgerStore {
       );
       _db.execute('PRAGMA user_version = 3;');
     }
+    _db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_entries_occurred_dir '
+      'ON entries(occurred_at, direction);',
+    );
   }
 
   int insert(LedgerEntry entry) {
@@ -195,30 +206,41 @@ class LedgerStore {
     if (entries.isEmpty) {
       return const ImportWriteResult(inserted: 0, duplicates: 0);
     }
-    final existing = <String>{};
-    final rows = _db.select(
-      'SELECT external_id FROM entries '
-      'WHERE source = ? AND external_id IS NOT NULL;',
-      [source],
-    );
-    for (final row in rows) {
-      final value = row['external_id'] as String?;
-      if (value != null && value.isNotEmpty) existing.add(value);
-    }
-
     var inserted = 0;
     var duplicates = 0;
     _db.execute('BEGIN IMMEDIATE;');
     try {
-      for (final entry in entries) {
-        final externalId = entry.externalId?.trim();
-        if (externalId == null || externalId.isEmpty) continue;
-        if (!existing.add(externalId)) {
-          duplicates++;
-          continue;
+      final stmt = _db.prepare('''
+        INSERT OR IGNORE INTO entries (
+          occurred_at, direction, amount_cents, category, account,
+          merchant, note, source, external_id, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      ''');
+      try {
+        for (final entry in entries) {
+          final externalId = entry.externalId?.trim();
+          if (externalId == null || externalId.isEmpty) continue;
+          stmt.execute([
+            entry.occurredAt.toIso8601String(),
+            entry.direction.storageValue,
+            entry.amountCents,
+            entry.category,
+            entry.account,
+            entry.merchant,
+            entry.note,
+            source,
+            externalId,
+            entry.createdAt.toIso8601String(),
+            entry.updatedAt.toIso8601String(),
+          ]);
+          if (_db.updatedRows > 0) {
+            inserted++;
+          } else {
+            duplicates++;
+          }
         }
-        insert(entry.copyWith(source: source, externalId: externalId));
-        inserted++;
+      } finally {
+        stmt.close();
       }
       _db.execute('COMMIT;');
     } catch (_) {
@@ -273,6 +295,37 @@ class LedgerStore {
   List<LedgerEntry> allEntries() {
     final rows = _db.select(
       'SELECT * FROM entries ORDER BY occurred_at ASC, id ASC;',
+    );
+    return rows.map(_fromRow).toList();
+  }
+
+  List<LedgerEntry> entriesInRange(
+    DateTime from,
+    DateTime to, {
+    EntryDirection? direction,
+    List<String>? sources,
+  }) {
+    if (sources != null && sources.isEmpty) return const [];
+    final start = dateOnly(from);
+    final toDay = dateOnly(to);
+    final end = DateTime(toDay.year, toDay.month, toDay.day + 1);
+    final clauses = <String>['occurred_at >= ?', 'occurred_at < ?'];
+    final params = <Object?>[start.toIso8601String(), end.toIso8601String()];
+
+    if (direction != null) {
+      clauses.add('direction = ?');
+      params.add(direction.storageValue);
+    }
+    if (sources != null) {
+      final placeholders = List.filled(sources.length, '?').join(', ');
+      clauses.add('source IN ($placeholders)');
+      params.addAll(sources);
+    }
+
+    final rows = _db.select(
+      'SELECT * FROM entries WHERE ${clauses.join(' AND ')} '
+      'ORDER BY occurred_at ASC, id ASC;',
+      params,
     );
     return rows.map(_fromRow).toList();
   }
@@ -368,17 +421,84 @@ class LedgerStore {
   }
 
   List<MonthTotal> monthlyTotalsForYear(int year) {
+    final start = DateTime(year);
+    final end = DateTime(year + 1);
+    final rows = _db.select(
+      '''
+      SELECT
+        substr(occurred_at, 1, 7) AS ym,
+        COALESCE(SUM(CASE WHEN direction = 0 THEN amount_cents ELSE 0 END), 0)
+          AS expense,
+        COALESCE(SUM(CASE WHEN direction = 1 THEN amount_cents ELSE 0 END), 0)
+          AS income
+      FROM entries
+      WHERE occurred_at >= ? AND occurred_at < ?
+      GROUP BY ym;
+      ''',
+      [start.toIso8601String(), end.toIso8601String()],
+    );
+    final byYm = <String, ({int expense, int income})>{};
+    for (final row in rows) {
+      byYm[row['ym'] as String] = (
+        expense: row['expense'] as int,
+        income: row['income'] as int,
+      );
+    }
+    final yearText = year.toString().padLeft(4, '0');
     return [
       for (var month = 1; month <= 12; month++)
         () {
-          final summary = summaryForMonth(DateTime(year, month));
+          final ym = '$yearText-${month.toString().padLeft(2, '0')}';
+          final totals = byYm[ym];
           return MonthTotal(
             month: DateTime(year, month),
-            expenseCents: summary.expenseCents,
-            incomeCents: summary.incomeCents,
+            expenseCents: totals?.expense ?? 0,
+            incomeCents: totals?.income ?? 0,
           );
         }(),
     ];
+  }
+
+  PeriodExtremes periodExtremesForMonth(
+    DateTime month,
+    EntryDirection direction,
+  ) {
+    final start = monthStart(month);
+    final end = addMonths(start, 1);
+    return _periodExtremes(start, end, direction);
+  }
+
+  PeriodExtremes periodExtremesForYear(int year, EntryDirection direction) {
+    final start = DateTime(year);
+    final end = DateTime(year + 1);
+    return _periodExtremes(start, end, direction);
+  }
+
+  PeriodExtremes _periodExtremes(
+    DateTime start,
+    DateTime end,
+    EntryDirection direction,
+  ) {
+    final row = _db
+        .select(
+          '''
+      SELECT
+        MAX(amount_cents) AS biggest,
+        COUNT(DISTINCT substr(occurred_at, 1, 10)) AS active_days
+      FROM entries
+      WHERE occurred_at >= ? AND occurred_at < ? AND direction = ?;
+      ''',
+          [
+            start.toIso8601String(),
+            end.toIso8601String(),
+            direction.storageValue,
+          ],
+        )
+        .first;
+    return PeriodExtremes(
+      biggestCents: row['biggest'] as int?,
+      activeDays: (row['active_days'] as int?) ?? 0,
+    );
   }
 
   LedgerSummary summaryForMonth(DateTime month) {
@@ -468,7 +588,7 @@ class LedgerStore {
       FROM entries
       WHERE id > ? AND occurred_at >= ?;
       ''',
-          [afterId, dateOnly(fromDate).toIso8601String()],
+          [afterId, fromDate.toIso8601String()],
         )
         .first;
     return row['net'] as int;
@@ -611,11 +731,32 @@ class LedgerStore {
   }
 
   void backupTo(String path) {
-    final target = File(path);
-    if (target.existsSync()) {
-      target.deleteSync();
+    if (_isSameDatabaseFile(path)) {
+      throw const FormatException('不能覆盖当前正在使用的账本文件');
     }
-    _db.execute('VACUUM INTO ?', [path]);
+    final target = File(path);
+    final tmpPath = '$path.tmp';
+    final tmpFile = File(tmpPath);
+    if (tmpFile.existsSync()) {
+      tmpFile.deleteSync();
+    }
+    try {
+      _db.execute('VACUUM INTO ?', [tmpPath]);
+      if (!tmpFile.existsSync()) {
+        throw const FileSystemException('备份临时文件未生成');
+      }
+      if (target.existsSync()) {
+        target.deleteSync();
+      }
+      tmpFile.renameSync(path);
+    } catch (_) {
+      if (tmpFile.existsSync()) {
+        try {
+          tmpFile.deleteSync();
+        } catch (_) {}
+      }
+      rethrow;
+    }
   }
 
   static BackupInfo inspectBackup(String path) {
@@ -660,6 +801,9 @@ class LedgerStore {
   }
 
   void restoreFrom(String path, {Set<String> keepSettingKeys = const {}}) {
+    if (_isSameDatabaseFile(path)) {
+      throw const FormatException('不能从当前账本自身恢复');
+    }
     final info = inspectBackup(path);
     final kept = <String, String>{};
     for (final key in keepSettingKeys) {
@@ -743,6 +887,19 @@ class LedgerStore {
 
   void close() {
     _db.close();
+  }
+
+  bool _isSameDatabaseFile(String path) {
+    if (databasePath == ':memory:') return false;
+    String normalize(String raw) {
+      final file = File(raw).absolute;
+      final resolved = file.existsSync()
+          ? file.resolveSymbolicLinksSync()
+          : Uri.file(file.path).normalizePath().toFilePath();
+      return Platform.isWindows ? resolved.toLowerCase() : resolved;
+    }
+
+    return normalize(path) == normalize(databasePath);
   }
 
   LedgerEntry _fromRow(Row row) {

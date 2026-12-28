@@ -69,6 +69,8 @@ class _AssistantSheet extends StatefulWidget {
 }
 
 class _AssistantSheetState extends State<_AssistantSheet> {
+  static const int _maxVisibleItems = 20;
+
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final List<_ChatMessage> _messages = [];
@@ -577,8 +579,11 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     final reply = message.reply;
     final items = reply?.items ?? const <LedgerEntry>[];
     final plannedItems = reply?.plannedItems ?? const <PlannedBillInstance>[];
+    final visibleItems = items.length > _maxVisibleItems
+        ? items.take(_maxVisibleItems).toList()
+        : items;
     final groups = <DateTime, List<LedgerEntry>>{};
-    for (final e in items) {
+    for (final e in visibleItems) {
       final d = dateOnly(e.occurredAt);
       groups.putIfAbsent(d, () => []).add(e);
     }
@@ -684,6 +689,17 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                     ),
                   ),
               ],
+              if (items.length > _maxVisibleItems)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '仅展示最近 $_maxVisibleItems 笔（共 ${items.length} 笔），可在「整月流水」筛选查看',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.faint,
+                    ),
+                  ),
+                ),
             ],
             if (plannedItems.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -791,14 +807,16 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                 children: [
                   FilledButton(
                     onPressed: () {
-                      final draft = reply!.recordDraft!;
-                      widget.controller.addParsed(draft);
+                      if (index < 0 || index >= _messages.length) return;
+                      final draft = _messages[index].reply?.recordDraft;
+                      if (draft == null) return;
                       setState(() {
                         _messages[index] = _ChatMessage(
                           isUser: false,
                           text: '已记入账本：${draft.merchant.isNotEmpty ? draft.merchant : draft.category}。',
                         );
                       });
+                      widget.controller.addParsed(draft);
                     },
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 34),

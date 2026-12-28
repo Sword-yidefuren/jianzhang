@@ -2,6 +2,9 @@
 class Money {
   const Money._();
 
+  static const int maxYuan = 1000000000; // 10 亿元
+  static const int maxCents = 100000000000; // 10 亿元 = 1000 亿分
+
   static int? tryParseToCents(String raw) {
     var text = raw
         .replaceAll('，', ',')
@@ -14,11 +17,16 @@ class Money {
         .replaceAll('¥', '');
     final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(text);
     if (match == null) return null;
-    final yuan = int.tryParse(match.group(1) ?? '');
-    if (yuan == null) return null;
+    final rawYuan = match.group(1) ?? '';
+    final normalizedYuan = rawYuan.replaceFirst(RegExp(r'^0+'), '');
+    if (normalizedYuan.length > 10) return null;
+    final yuan = normalizedYuan.isEmpty ? 0 : int.tryParse(normalizedYuan);
+    if (yuan == null || yuan > maxYuan) return null;
     final fraction = (match.group(2) ?? '').padRight(2, '0');
     final cents = int.tryParse(fraction) ?? 0;
-    return yuan * 100 + cents;
+    final total = yuan * 100 + cents;
+    if (total > maxCents) return null;
+    return total;
   }
 
   static String format(int cents, {bool symbol = true}) {

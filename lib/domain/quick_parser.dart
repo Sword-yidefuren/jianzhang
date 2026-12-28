@@ -73,6 +73,7 @@ class QuickParser {
 
     var occurredAt = current;
     var hasExplicitDate = false;
+    var hasExplicitTime = false;
 
     // 时间先剥掉，避免 12:30 被当成金额。
     final timePattern = RegExp(r'(\d{1,2}):(\d{2})');
@@ -88,17 +89,38 @@ class QuickParser {
           hour,
           minute,
         );
+        hasExplicitTime = true;
       }
       text = text.replaceRange(timeMatch.start, timeMatch.end, ' ');
     }
 
+    bool validDay(int year, int month, int day) {
+      if (month < 1 || month > 12 || day < 1) return false;
+      return day <= DateTime(year, month + 1, 0).day;
+    }
+
+    DateTime withTime(DateTime date) => DateTime(
+      date.year,
+      date.month,
+      date.day,
+      hasExplicitTime ? occurredAt.hour : 12,
+      hasExplicitTime ? occurredAt.minute : 0,
+    );
+
     DateTime? resolveMonthDay(int month, int day) {
       if (month < 1 || month > 12 || day < 1 || day > 31) return null;
       var year = current.year;
+      if (!validDay(year, month, day)) {
+        if (month == 2 && day == 29 && validDay(year - 1, month, day)) {
+          return DateTime(year - 1, month, day);
+        }
+        return null;
+      }
       var candidate = DateTime(year, month, day);
       // 12 月记账、1 月补记时，未写年份应落到上一年。
       if (candidate.isAfter(current.add(const Duration(days: 1)))) {
         year -= 1;
+        if (!validDay(year, month, day)) return null;
         candidate = DateTime(year, month, day);
       }
       return candidate;
@@ -127,7 +149,7 @@ class QuickParser {
           );
         } else {
           final date = dateOnly(current).subtract(Duration(days: entry.value));
-          occurredAt = DateTime(date.year, date.month, date.day, 12);
+          occurredAt = withTime(date);
         }
         text = text.replaceFirst(entry.key, ' ');
         hasExplicitDate = true;
@@ -143,11 +165,10 @@ class QuickParser {
         final year = int.parse(full.group(1)!);
         final month = int.parse(full.group(2)!);
         final day = int.parse(full.group(3)!);
-        if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-          occurredAt = DateTime(year, month, day, 12);
-          hasExplicitDate = true;
-          text = text.replaceRange(full.start, full.end, ' ');
-        }
+        if (!validDay(year, month, day)) return null;
+        occurredAt = withTime(DateTime(year, month, day));
+        hasExplicitDate = true;
+        text = text.replaceRange(full.start, full.end, ' ');
       }
     }
 
@@ -159,11 +180,10 @@ class QuickParser {
           int.parse(monthDay.group(1)!),
           int.parse(monthDay.group(2)!),
         );
-        if (date != null) {
-          occurredAt = DateTime(date.year, date.month, date.day, 12);
-          hasExplicitDate = true;
-          text = text.replaceRange(monthDay.start, monthDay.end, ' ');
-        }
+        if (date == null) return null;
+        occurredAt = withTime(date);
+        hasExplicitDate = true;
+        text = text.replaceRange(monthDay.start, monthDay.end, ' ');
       }
     }
 
@@ -172,12 +192,12 @@ class QuickParser {
       final short = RegExp(r'(?<!\d)(\d{1,2})[-/](\d{1,2})(?!\d)')
           .firstMatch(text);
       if (short != null) {
-        final date = resolveMonthDay(
-          int.parse(short.group(1)!),
-          int.parse(short.group(2)!),
-        );
-        if (date != null) {
-          occurredAt = DateTime(date.year, date.month, date.day, 12);
+        final month = int.parse(short.group(1)!);
+        final day = int.parse(short.group(2)!);
+        if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+          final date = resolveMonthDay(month, day);
+          if (date == null) return null;
+          occurredAt = withTime(date);
           hasExplicitDate = true;
           text = text.replaceRange(short.start, short.end, ' ');
         }
@@ -189,20 +209,20 @@ class QuickParser {
       final dayOnly = RegExp(r'(?<!\d)(\d{1,2})[日号]').firstMatch(text);
       if (dayOnly != null) {
         final day = int.parse(dayOnly.group(1)!);
-        if (day >= 1 && day <= 31) {
-          var month = current.month;
-          var year = current.year;
-          if (day > current.day) {
-            month -= 1;
-            if (month == 0) {
-              month = 12;
-              year -= 1;
-            }
+        if (day < 1 || day > 31) return null;
+        var month = current.month;
+        var year = current.year;
+        if (day > current.day) {
+          month -= 1;
+          if (month == 0) {
+            month = 12;
+            year -= 1;
           }
-          occurredAt = DateTime(year, month, day, 12);
-          hasExplicitDate = true;
-          text = text.replaceRange(dayOnly.start, dayOnly.end, ' ');
         }
+        if (!validDay(year, month, day)) return null;
+        occurredAt = withTime(DateTime(year, month, day));
+        hasExplicitDate = true;
+        text = text.replaceRange(dayOnly.start, dayOnly.end, ' ');
       }
     }
 
@@ -228,7 +248,7 @@ class QuickParser {
         if (prefix == '上周') delta += 7;
         if (prefix == '上上周') delta += 14;
         final date = dateOnly(current).subtract(Duration(days: delta));
-        occurredAt = DateTime(date.year, date.month, date.day, 12);
+        occurredAt = withTime(date);
         hasExplicitDate = true;
         text = text.replaceRange(weekday.start, weekday.end, ' ');
       }
@@ -257,7 +277,10 @@ class QuickParser {
       direction,
     );
 
-    if (hasExplicitDate && occurredAt.hour == 0 && occurredAt.minute == 0) {
+    if (hasExplicitDate &&
+        !hasExplicitTime &&
+        occurredAt.hour == 0 &&
+        occurredAt.minute == 0) {
       occurredAt = DateTime(
         occurredAt.year,
         occurredAt.month,

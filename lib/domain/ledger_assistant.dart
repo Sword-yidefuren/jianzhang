@@ -147,15 +147,25 @@ class LedgerAssistant {
   static int _parseCnInt(String s) {
     var total = 0;
     var cur = 0;
+    var lastUnit = 0;
+    var sawZero = false;
     for (final rune in s.runes) {
       final ch = String.fromCharCode(rune);
-      if (_cnDigit.containsKey(ch)) {
+      if (ch == '零') {
+        sawZero = true;
+        cur = 0;
+      } else if (_cnDigit.containsKey(ch)) {
         cur = _cnDigit[ch]!;
       } else if (_cnUnit.containsKey(ch)) {
         final u = _cnUnit[ch]!;
         total += (cur == 0 && u == 10 ? 1 : cur) * u;
+        lastUnit = u;
+        sawZero = false;
         cur = 0;
       }
+    }
+    if (cur > 0 && lastUnit >= 100 && !sawZero) {
+      return total + cur * (lastUnit ~/ 10);
     }
     return total + cur;
   }
@@ -280,12 +290,20 @@ class LedgerAssistant {
     String? specialOp;
     var trialCents = 0;
 
-    if (RegExp(r'非刚[需性]|超[了没]?非刚|买.*(?:超|行不行|能不能买|会超吗)|(?:消费|自由)额度')
-        .hasMatch(work)) {
+    if (RegExp(
+      r'非刚[需性]|超[了没]?非刚|买.*(?:超[了没]?$|超[了没]?(?:吗|嘛|啊|非刚|预算|上限|额|标)|会超|超不超|行不行|能不能买)|(?:消费|自由)额度',
+    ).hasMatch(work)) {
       specialOp = 'nonEssential';
       final tm = RegExp(r'(\d+(?:\.\d{1,2})?)\s*(?:元|块)').firstMatch(work);
       if (tm != null) {
-        trialCents = (double.parse(tm.group(1)!) * 100).round();
+        final parsed = Money.tryParseToCents(tm.group(1)!);
+        if (parsed == null) {
+          return const AssistantReply(
+            text: '金额超出支持范围，请核对后再试。',
+            scopeLabel: '提示',
+          );
+        }
+        trialCents = parsed;
       } else {
         final cleaned = work.replaceAll(
           RegExp(r'\d{1,2}月|\d{1,2}[日号]|40%|60%|5%'),
@@ -293,7 +311,14 @@ class LedgerAssistant {
         );
         final tm2 = RegExp(r'(\d+(?:\.\d{1,2})?)').firstMatch(cleaned);
         if (tm2 != null) {
-          trialCents = (double.parse(tm2.group(1)!) * 100).round();
+          final parsed = Money.tryParseToCents(tm2.group(1)!);
+          if (parsed == null) {
+            return const AssistantReply(
+              text: '金额超出支持范围，请核对后再试。',
+              scopeLabel: '提示',
+            );
+          }
+          trialCents = parsed;
         }
       }
     } else if (RegExp(r'比上个?月|和上个?月比|环比').hasMatch(work)) {
@@ -305,8 +330,9 @@ class LedgerAssistant {
     } else if (RegExp(r'日均|每天花|平均每天').hasMatch(work)) {
       specialOp = 'avg';
       work = work.replaceAll(RegExp(r'日均|每天花|平均每天'), ' ');
-    } else if (RegExp(r'消费怎么样|消费情况|消费总结|(?:这个月|本月|上个?月|\d+月)的?消费|钱(?:主要)?花哪了|花哪了')
-        .hasMatch(work)) {
+    } else if (!RegExp(r'超过|大于|以上|最大|最贵|最多').hasMatch(work) &&
+        RegExp(r'消费怎么样|消费情况|消费总结|(?:这个月|本月|上个?月|\d+月)的?消费|钱(?:主要)?花哪了|花哪了')
+            .hasMatch(work)) {
       specialOp = 'summary';
     } else if (RegExp(r'待扣|要扣|续费|订阅|扣款计划|未来账单').hasMatch(work)) {
       specialOp = 'planned';
@@ -319,13 +345,33 @@ class LedgerAssistant {
       if ((m = RegExp(r'(\d{1,2})月(\d{1,2})[日号]').firstMatch(work)) != null) {
         final mm = int.parse(m!.group(1)!);
         final dd = int.parse(m.group(2)!);
-        final target = DateTime(_inferYearForMonth(mm, today), mm, dd);
+        if (mm < 1 || mm > 12) {
+          return const AssistantReply(
+            text: '这个日期不存在，请检查后再试。',
+            scopeLabel: '提示',
+          );
+        }
+        final year = _inferYearForMonth(mm, today);
+        final maxDay = daysInMonth(DateTime(year, mm));
+        if (dd < 1 || dd > maxDay) {
+          return const AssistantReply(
+            text: '这个日期不存在，请检查后再试。',
+            scopeLabel: '提示',
+          );
+        }
+        final target = DateTime(year, mm, dd);
         range = _dayRange(target);
         hasExplicitRange = true;
         work = work.replaceFirst(m.group(0)!, ' ');
       } else if ((m = RegExp(r'(?<![\d月])(\d{1,2})[日号]').firstMatch(work)) !=
           null) {
         final dd = int.parse(m!.group(1)!);
+        if (dd < 1 || dd > daysInMonth(selectedDay)) {
+          return const AssistantReply(
+            text: '这个日期不存在，请检查后再试。',
+            scopeLabel: '提示',
+          );
+        }
         final target = DateTime(selectedDay.year, selectedDay.month, dd);
         range = _dayRange(target);
         hasExplicitRange = true;
@@ -359,7 +405,7 @@ class LedgerAssistant {
         work = work.replaceFirst(m.group(0)!, ' ');
       } else if ((m = RegExp(r'(?:这|本)?周([一二三四五六日天])').firstMatch(work)) !=
           null) {
-        final mon = _weekRange(selectedDay, 0).from;
+        final mon = _weekRange(today, 0).from;
         final target = mon.add(Duration(days: _dowMap[m!.group(1)!]! - 1));
         range = _dayRange(
           target,
@@ -380,15 +426,21 @@ class LedgerAssistant {
         hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'本月|这个月'), ' ');
       } else if (RegExp(r'上个?月').hasMatch(work)) {
-        range = _monthRange(addMonths(selectedDay, -1));
+        range = _monthRange(addMonths(today, -1));
         hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'上个?月'), ' ');
       } else if (RegExp(r'下个?月').hasMatch(work)) {
-        range = _monthRange(addMonths(selectedDay, 1));
+        range = _monthRange(addMonths(today, 1));
         hasExplicitRange = true;
         work = work.replaceAll(RegExp(r'下个?月'), ' ');
       } else if ((m = RegExp(r'(\d{1,2})月(?!\d)').firstMatch(work)) != null) {
         final mm = int.parse(m!.group(1)!);
+        if (mm < 1 || mm > 12) {
+          return const AssistantReply(
+            text: '这个日期不存在，请检查后再试。',
+            scopeLabel: '提示',
+          );
+        }
         range = _monthRange(DateTime(_inferYearForMonth(mm, today), mm));
         hasExplicitRange = true;
         work = work.replaceFirst(m.group(0)!, ' ');
@@ -411,13 +463,6 @@ class LedgerAssistant {
               kind: 'all',
             ),
           };
-
-    final allEntries = controller.store.allEntries();
-
-    bool inRange(LedgerEntry e) {
-      final d = dateOnly(e.occurredAt);
-      return !d.isBefore(range!.from) && !d.isAfter(range.to);
-    }
 
     if (specialOp == 'planned') {
       DateTime fromDate;
@@ -501,13 +546,13 @@ class LedgerAssistant {
       final totalAssets = controller.totalAssetsCents;
       final cap = controller.monthlyNonEssentialCapCents;
       final categories = controller.nonEssentialCategories;
-      final usedItems = allEntries
-          .where(
-            (e) =>
-                e.direction == EntryDirection.expense &&
-                isSameMonth(e.occurredAt, month) &&
-                categories.contains(e.category),
+      final usedItems = controller.store
+          .entriesInRange(
+            monthStart(month),
+            endOfMonth(month),
+            direction: EntryDirection.expense,
           )
+          .where((e) => categories.contains(e.category))
           .toList();
       final used = usedItems.fold<int>(0, (s, e) => s + e.amountCents);
       final left = cap - used;
@@ -670,14 +715,28 @@ class LedgerAssistant {
     } else if ((opMatch =
             RegExp(r'(?:超过|大于|以上)\s*(\d+(?:\.\d+)?)').firstMatch(work)) !=
         null) {
+      final parsed = Money.tryParseToCents(opMatch!.group(1)!);
+      if (parsed == null) {
+        return const AssistantReply(
+          text: '金额超出支持范围，请核对后再试。',
+          scopeLabel: '提示',
+        );
+      }
       op = 'gt';
-      gtCents = (double.parse(opMatch!.group(1)!) * 100).round();
+      gtCents = parsed;
       work = work.replaceFirst(opMatch.group(0)!, ' ');
     } else if ((opMatch =
             RegExp(r'(\d+(?:\.\d+)?)\s*元?以上').firstMatch(work)) !=
         null) {
+      final parsed = Money.tryParseToCents(opMatch!.group(1)!);
+      if (parsed == null) {
+        return const AssistantReply(
+          text: '金额超出支持范围，请核对后再试。',
+          scopeLabel: '提示',
+        );
+      }
       op = 'gt';
-      gtCents = (double.parse(opMatch!.group(1)!) * 100).round();
+      gtCents = parsed;
       work = work.replaceFirst(opMatch.group(0)!, ' ');
     } else if (RegExp(r'多少|花了|共|合计|总').hasMatch(work)) {
       op = 'sum';
@@ -690,7 +749,8 @@ class LedgerAssistant {
     ).hasMatch(q);
     if (op == 'list' &&
         !isQuestion &&
-        !RegExp(r'(\d{1,2})月|\d{1,2}[日号]').hasMatch(q)) {
+        !RegExp(r'(\d{1,2})月|\d{1,2}[日号]|本月|这个月|上个?月|下个?月|本周|这周|上周')
+            .hasMatch(q)) {
       final draft = QuickParser.parse(q, now: selectedDay);
       if (draft != null) {
         return AssistantReply(
@@ -732,7 +792,11 @@ class LedgerAssistant {
         )
         .trim();
 
-    var pool = allEntries.where(inRange).toList();
+    final rangeEntries = range.kind == 'all'
+        ? controller.store.allEntries()
+        : controller.store.entriesInRange(range.from, range.to);
+
+    var pool = rangeEntries.toList();
     if (dir != null) pool = pool.where((e) => e.direction == dir).toList();
     if (cat != null && cat != '收入') {
       pool = pool.where((e) => e.category == cat).toList();
@@ -792,8 +856,8 @@ class LedgerAssistant {
         cat == null &&
         keyword.isEmpty &&
         op == 'sum') {
-      final monthInc = allEntries
-          .where((e) => inRange(e) && e.direction == EntryDirection.income)
+      final monthInc = rangeEntries
+          .where((e) => e.direction == EntryDirection.income)
           .fold<int>(0, (s, e) => s + e.amountCents);
       if (monthInc > 0) text += ' 另有收入 ${Money.format(monthInc)}。';
     }

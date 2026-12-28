@@ -111,39 +111,10 @@ class SavingsPage extends StatelessWidget {
   }
 
   Future<void> _editSlogan(BuildContext context) async {
-    final text = TextEditingController(text: controller.savingsSlogan);
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('存钱备注'),
-        content: TextField(
-          controller: text,
-          autofocus: true,
-          maxLength: 40,
-          textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(
-            labelText: '备注',
-            hintText: '例如：存够钱买手机',
-          ),
-        ),
-        actions: [
-          if (controller.savingsSlogan.isNotEmpty)
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(''),
-              child: const Text('清除'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(text.text),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      builder: (_) => _SloganDialog(initialValue: controller.savingsSlogan),
     );
-    Future<void>.delayed(const Duration(milliseconds: 400), text.dispose);
     if (value == null) return;
     controller.setSavingsSlogan(value);
   }
@@ -158,51 +129,16 @@ class SavingsPage extends StatelessWidget {
     final current = isYear
         ? controller.yearGoalCents
         : controller.monthGoalCents;
-    final text = TextEditingController(
-      text: current > 0 ? Money.inputValue(current) : '',
-    );
     final value = await showDialog<int>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(isYear ? '设置全年存钱目标' : '设置本月存钱目标'),
-        content: TextField(
-          controller: text,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            prefixText: '¥ ',
-            labelText: '目标金额',
-            hintText: '例如 3000',
-          ),
-        ),
-        actions: [
-          if (current > 0)
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(0),
-              child: const Text('清除'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final raw = text.text.trim();
-              if (raw.isEmpty) {
-                Navigator.of(context).pop(0);
-                return;
-              }
-              final cents = Money.tryParseToCents(raw);
-              if (cents != null && cents > 0) {
-                Navigator.of(context).pop(cents);
-              }
-            },
-            child: const Text('保存'),
-          ),
-        ],
+      builder: (_) => _AmountInputDialog(
+        title: isYear ? '设置全年存钱目标' : '设置本月存钱目标',
+        labelText: '目标金额',
+        hintText: '例如 3000',
+        initialCents: current,
+        allowZero: false,
       ),
     );
-    Future<void>.delayed(const Duration(milliseconds: 400), text.dispose);
     if (value == null) return;
     if (isYear) {
       controller.setYearGoal(value);
@@ -219,51 +155,16 @@ class SavingsPage extends StatelessWidget {
     );
     if (!allowed || !context.mounted) return;
     final current = controller.totalAssetsCents;
-    final text = TextEditingController(
-      text: current > 0 ? Money.inputValue(current) : '',
-    );
     final value = await showDialog<int>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('核对总资产'),
-        content: TextField(
-          controller: text,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            prefixText: '¥ ',
-            labelText: '总资产金额',
-            hintText: '例如 10000',
-          ),
-        ),
-        actions: [
-          if (current > 0)
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(0),
-              child: const Text('清除'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final raw = text.text.trim();
-              if (raw.isEmpty) {
-                Navigator.of(context).pop(0);
-                return;
-              }
-              final cents = Money.tryParseToCents(raw);
-              if (cents != null && cents >= 0) {
-                Navigator.of(context).pop(cents);
-              }
-            },
-            child: const Text('保存'),
-          ),
-        ],
+      builder: (_) => _AmountInputDialog(
+        title: '核对总资产',
+        labelText: '总资产金额',
+        hintText: '例如 10000',
+        initialCents: current,
+        allowZero: true,
       ),
     );
-    Future<void>.delayed(const Duration(milliseconds: 400), text.dispose);
     if (value == null) return;
     controller.setTotalAssets(value);
   }
@@ -425,16 +326,20 @@ class _SavingsHero extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: compact ? 11 : 12,
-                  letterSpacing: 1.2,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.muted,
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 11 : 12,
+                    letterSpacing: 1.2,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.muted,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               TextButton(
                 onPressed: onEdit,
                 style: TextButton.styleFrom(
@@ -756,6 +661,156 @@ class _GoalRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SloganDialog extends StatefulWidget {
+  const _SloganDialog({required this.initialValue});
+
+  final String initialValue;
+
+  @override
+  State<_SloganDialog> createState() => _SloganDialogState();
+}
+
+class _SloganDialogState extends State<_SloganDialog> {
+  late final TextEditingController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('存钱备注'),
+      content: TextField(
+        controller: _text,
+        autofocus: true,
+        maxLength: 40,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+        decoration: const InputDecoration(
+          labelText: '备注',
+          hintText: '例如：存够钱买手机',
+        ),
+      ),
+      actions: [
+        if (widget.initialValue.isNotEmpty)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(''),
+            child: const Text('清除'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_text.text),
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AmountInputDialog extends StatefulWidget {
+  const _AmountInputDialog({
+    required this.title,
+    required this.labelText,
+    required this.hintText,
+    required this.initialCents,
+    required this.allowZero,
+  });
+
+  final String title;
+  final String labelText;
+  final String hintText;
+  final int initialCents;
+  final bool allowZero;
+
+  @override
+  State<_AmountInputDialog> createState() => _AmountInputDialogState();
+}
+
+class _AmountInputDialogState extends State<_AmountInputDialog> {
+  late final TextEditingController _text;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(
+      text: widget.initialCents > 0 ? Money.inputValue(widget.initialCents) : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final raw = _text.text.trim();
+    if (raw.isEmpty) {
+      Navigator.of(context).pop(0);
+      return;
+    }
+    final cents = Money.tryParseToCents(raw);
+    final valid =
+        cents != null && (widget.allowZero ? cents >= 0 : cents > 0);
+    if (!valid) {
+      setState(
+        () => _error = widget.allowZero
+            ? '请输入 0 到 10 亿元之间的金额（最多两位小数）'
+            : '请输入大于 0 且不超过 10 亿元的金额',
+      );
+      return;
+    }
+    Navigator.of(context).pop(cents);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _text,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _confirm(),
+        decoration: InputDecoration(
+          prefixText: '¥ ',
+          labelText: widget.labelText,
+          hintText: widget.hintText,
+          errorText: _error,
+        ),
+      ),
+      actions: [
+        if (widget.initialCents > 0)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(0),
+            child: const Text('清除'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _confirm, child: const Text('保存')),
+      ],
     );
   }
 }

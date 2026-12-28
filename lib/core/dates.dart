@@ -59,7 +59,25 @@ DateTime? parseBillDate(String raw) {
     return null;
   }
   final parsed = DateTime.tryParse(normalized);
-  if (parsed != null) return parsed;
+  if (parsed != null) return parsed.isUtc ? parsed.toLocal() : parsed;
+  final shortIso = RegExp(
+    r'^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$',
+  ).firstMatch(normalized);
+  if (shortIso != null) {
+    final year = int.parse(shortIso.group(1)!);
+    final month = int.parse(shortIso.group(2)!);
+    final day = int.parse(shortIso.group(3)!);
+    final hour = int.tryParse(shortIso.group(4) ?? '') ?? 0;
+    final minute = int.tryParse(shortIso.group(5) ?? '') ?? 0;
+    final second = int.tryParse(shortIso.group(6) ?? '') ?? 0;
+    if (!_validDay(year, month, day) ||
+        hour > 23 ||
+        minute > 59 ||
+        second > 59) {
+      return null;
+    }
+    return DateTime(year, month, day, hour, minute, second);
+  }
   final match = RegExp(
     r'^(\d{4})年(\d{1,2})月(\d{1,2})日(?:\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$',
   ).firstMatch(text);

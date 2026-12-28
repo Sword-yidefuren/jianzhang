@@ -130,7 +130,7 @@ class RecurringSchedule {
     final items = instancesInRange(
       rules: rules,
       records: records,
-      from: monthStart(todayDate),
+      from: todayDate.subtract(const Duration(days: 31)),
       to: todayDate.add(Duration(days: horizonDays)),
       today: todayDate,
     );

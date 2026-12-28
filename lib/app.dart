@@ -34,6 +34,13 @@ class _JianzhangAppState extends State<JianzhangApp>
     if (mounted) setState(() {});
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.controller.handleAppResumed();
+    }
+  }
+
   ThemeMode get _themeMode {
     return switch (widget.controller.themeMode) {
       'dark' => ThemeMode.dark,
@@ -42,10 +49,11 @@ class _JianzhangAppState extends State<JianzhangApp>
     };
   }
 
-  Brightness get _effectiveBrightness {
+  Brightness _effectiveBrightness(BuildContext context) {
     if (widget.controller.themeMode == 'dark') return Brightness.dark;
     if (widget.controller.themeMode == 'light') return Brightness.light;
-    return WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    return MediaQuery.maybePlatformBrightnessOf(context) ??
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
   }
 
   @override
@@ -53,7 +61,7 @@ class _JianzhangAppState extends State<JianzhangApp>
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
-        final brightness = _effectiveBrightness;
+        final brightness = _effectiveBrightness(context);
         AppColors.apply(brightness);
         final dark = brightness == Brightness.dark;
         SystemChrome.setSystemUIOverlayStyle(

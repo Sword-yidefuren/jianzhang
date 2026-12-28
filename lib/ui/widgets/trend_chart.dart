@@ -166,6 +166,7 @@ class _TrendPainter extends CustomPainter {
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
+          maxWidth: size.width,
           align: TextAlign.center,
         );
       }
@@ -179,6 +180,7 @@ class _TrendPainter extends CustomPainter {
           color: isSelected ? AppColors.ink : AppColors.faint,
           fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
         ),
+        maxWidth: size.width,
         align: TextAlign.center,
       );
     }
@@ -189,6 +191,7 @@ class _TrendPainter extends CustomPainter {
     String text,
     Offset anchor,
     TextStyle style, {
+    required double maxWidth,
     TextAlign align = TextAlign.left,
   }) {
     final painter = TextPainter(
@@ -196,10 +199,14 @@ class _TrendPainter extends CustomPainter {
       textDirection: ui.TextDirection.ltr,
       textAlign: align,
     )..layout();
-    final dx = align == TextAlign.center
+    final rawDx = align == TextAlign.center
         ? anchor.dx - painter.width / 2
         : anchor.dx;
+    final dx = rawDx
+        .clamp(0.0, math.max(0.0, maxWidth - painter.width))
+        .toDouble();
     painter.paint(canvas, Offset(dx, anchor.dy));
+    painter.dispose();
   }
 
   @override
@@ -238,9 +245,18 @@ class MetricCell extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        Text(
-          value,
-          style: AppTheme.numeric(size: 18, color: color ?? AppColors.ink),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: align == CrossAxisAlignment.end
+              ? Alignment.centerRight
+              : (align == CrossAxisAlignment.center
+                    ? Alignment.center
+                    : Alignment.centerLeft),
+          child: Text(
+            value,
+            maxLines: 1,
+            style: AppTheme.numeric(size: 18, color: color ?? AppColors.ink),
+          ),
         ),
       ],
     );

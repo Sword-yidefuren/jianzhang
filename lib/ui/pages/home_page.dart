@@ -708,9 +708,13 @@ class _SummaryCard extends StatelessWidget {
                   style: TextStyle(fontSize: 12.5, color: AppColors.muted),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  hidden ? '••••' : Money.format(summary.expenseCents),
-                  style: AppTheme.numeric(size: 34, letterSpacing: -1.1),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    hidden ? '••••' : Money.format(summary.expenseCents),
+                    style: AppTheme.numeric(size: 34, letterSpacing: -1.1),
+                  ),
                 ),
               ],
             ),

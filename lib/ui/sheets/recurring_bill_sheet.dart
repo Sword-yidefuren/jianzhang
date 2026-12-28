@@ -89,6 +89,7 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
   late String _account;
   String? _titleError;
   String? _amountError;
+  bool _saving = false;
 
   bool get _editing => widget.rule != null;
 
@@ -122,11 +123,16 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
   }
 
   Future<void> _pickDate() async {
+    final firstDate = DateTime(2020, 1, 1);
+    final lastDate = DateTime(2100, 12, 31);
+    final initialDate = _date.isBefore(firstDate)
+        ? firstDate
+        : (_date.isAfter(lastDate) ? lastDate : _date);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020, 1, 1),
-      lastDate: DateTime(2100, 12, 31),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
       locale: const Locale('zh', 'CN'),
     );
     if (picked != null && mounted) {
@@ -145,6 +151,7 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
   }
 
   void _save() {
+    if (_saving) return;
     final title = _titleController.text.trim();
     final cents = Money.tryParseToCents(_amountController.text.trim());
     setState(() {
@@ -152,6 +159,7 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
       _amountError = (cents == null || cents <= 0) ? '请输入大于 0 的金额' : null;
     });
     if (_titleError != null || _amountError != null) return;
+    _saving = true;
 
     final now = DateTime.now();
     final existing = widget.rule;
@@ -174,10 +182,9 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
           updatedAt: now,
         ),
       );
+      final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('已添加计划「$title」')));
+      messenger?.showSnackBar(SnackBar(content: Text('已添加计划「$title」')));
     } else {
       widget.controller.updateRecurringRule(
         existing.copyWith(
@@ -196,10 +203,9 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
           updatedAt: now,
         ),
       );
+      final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('已更新计划「$title」')));
+      messenger?.showSnackBar(SnackBar(content: Text('已更新计划「$title」')));
     }
   }
 
@@ -215,10 +221,9 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
     );
     if (!confirmed || !mounted) return;
     widget.controller.deleteRecurringRule(existing.id!);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('已删除计划')));
+    messenger?.showSnackBar(const SnackBar(content: Text('已删除计划')));
   }
 
   @override
@@ -487,7 +492,7 @@ class _RecurringBillSheetState extends State<_RecurringBillSheet> {
                 width: double.infinity,
                 child: FilledButton(
                   key: const Key('recurring-save-btn'),
-                  onPressed: _save,
+                  onPressed: _saving ? null : _save,
                   child: Text(_editing ? '保存修改' : '保存计划'),
                 ),
               ),
@@ -550,94 +555,15 @@ Future<void> showMarkPlannedPaidDialog(
     reason: '验证身份以核对并记为实付',
   );
   if (!allowed || !context.mounted) return;
-  final amountController = TextEditingController(
-    text: Money.inputValue(instance.rule.amountCents),
-  );
-  var account = instance.rule.account;
-  if (!_recurringAccounts.contains(account)) {
-    account = _recurringAccounts.first;
-  }
-  String? error;
-
-  final confirmed = await showDialog<bool>(
+  final result = await showDialog<({int cents, String account})>(
     context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setDialogState) => AlertDialog(
-        title: Text('记为实付 · ${instance.rule.title}'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '期次日期：${compactDate(instance.dueDate)}（写入后本期待扣会转为已关联实付，不会重复计算）',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.5,
-                  color: AppColors.muted,
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: amountController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: '实付金额',
-                  prefixText: '¥ ',
-                  errorText: error,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final acc in _recurringAccounts)
-                    _ChoicePill(
-                      label: acc,
-                      selected: account == acc,
-                      onTap: () => setDialogState(() => account = acc),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final cents = Money.tryParseToCents(amountController.text.trim());
-              if (cents == null || cents <= 0) {
-                setDialogState(() => error = '请输入大于 0 的金额');
-                return;
-              }
-              Navigator.of(dialogContext).pop(true);
-            },
-            child: const Text('确认记账'),
-          ),
-        ],
-      ),
-    ),
+    builder: (dialogContext) => _MarkPlannedPaidDialog(instance: instance),
   );
-
-  final cents = Money.tryParseToCents(amountController.text.trim());
-  Future<void>.delayed(
-    const Duration(milliseconds: 300),
-    amountController.dispose,
-  );
-  if (confirmed != true || cents == null || cents <= 0 || !context.mounted) {
-    return;
-  }
+  if (result == null || !context.mounted) return;
   controller.markPlannedBillPaid(
     instance,
-    amountCents: cents,
-    account: account,
+    amountCents: result.cents,
+    account: result.account,
   );
   final hidden = controller.amountsHidden;
   ScaffoldMessenger.of(context).showSnackBar(
@@ -645,10 +571,109 @@ Future<void> showMarkPlannedPaidDialog(
       content: Text(
         hidden
             ? '已记为实付：${instance.rule.title}'
-            : '已记为实付：${instance.rule.title} ${Money.format(cents)}',
+            : '已记为实付：${instance.rule.title} ${Money.format(result.cents)}',
       ),
     ),
   );
+}
+
+class _MarkPlannedPaidDialog extends StatefulWidget {
+  const _MarkPlannedPaidDialog({required this.instance});
+
+  final PlannedBillInstance instance;
+
+  @override
+  State<_MarkPlannedPaidDialog> createState() => _MarkPlannedPaidDialogState();
+}
+
+class _MarkPlannedPaidDialogState extends State<_MarkPlannedPaidDialog> {
+  late final TextEditingController _amountController;
+  late String _account;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountController = TextEditingController(
+      text: Money.inputValue(widget.instance.rule.amountCents),
+    );
+    _account = widget.instance.rule.account;
+    if (!_recurringAccounts.contains(_account)) {
+      _account = _recurringAccounts.first;
+    }
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final instance = widget.instance;
+    return AlertDialog(
+      title: Text('记为实付 · ${instance.rule.title}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '期次日期：${compactDate(instance.dueDate)}（写入后本期待扣会转为已关联实付，不会重复计算）',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: AppColors.muted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amountController,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: '实付金额',
+                prefixText: '¥ ',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final acc in _recurringAccounts)
+                  _ChoicePill(
+                    label: acc,
+                    selected: _account == acc,
+                    onTap: () => setState(() => _account = acc),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final cents = Money.tryParseToCents(_amountController.text.trim());
+            if (cents == null || cents <= 0) {
+              setState(() => _error = '请输入大于 0 的金额');
+              return;
+            }
+            Navigator.of(context).pop((cents: cents, account: _account));
+          },
+          child: const Text('确认记账'),
+        ),
+      ],
+    );
+  }
 }
 
 /// 关联已有账目：优先按同金额、同分类、日期相近排序，避免导入后重复记账。
@@ -741,8 +766,9 @@ Future<void> showLinkExistingEntrySheet(
                       onTap: () {
                         if (entry.id == null) return;
                         controller.linkPlannedBillToEntry(instance, entry.id!);
+                        final messenger = ScaffoldMessenger.maybeOf(context);
                         Navigator.of(sheetContext).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger?.showSnackBar(
                           SnackBar(
                             content: Text(
                               '已关联「${entry.title}」到${instance.rule.title}',

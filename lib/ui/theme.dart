@@ -1,71 +1,142 @@
 import 'package:flutter/material.dart';
 
+class AppPalette {
+  const AppPalette._({
+    required this.isDark,
+    required this.paper,
+    required this.paperDeep,
+    required this.card,
+    required this.ink,
+    required this.muted,
+    required this.faint,
+    required this.line,
+    required this.lineStrong,
+    required this.expense,
+    required this.expenseSoft,
+    required this.income,
+    required this.incomeSoft,
+    required this.accent,
+    required this.accentSoft,
+    required this.gold,
+    required this.panel,
+    required this.onPanel,
+    required this.input,
+  });
+
+  final bool isDark;
+  final Color paper;
+  final Color paperDeep;
+  final Color card;
+  final Color ink;
+  final Color muted;
+  final Color faint;
+  final Color line;
+  final Color lineStrong;
+  final Color expense;
+  final Color expenseSoft;
+  final Color income;
+  final Color incomeSoft;
+  final Color accent;
+  final Color accentSoft;
+  final Color gold;
+  final Color panel;
+  final Color onPanel;
+  final Color input;
+
+  static const AppPalette light = AppPalette._(
+    isDark: false,
+    paper: Color(0xFFF4F3EE),
+    paperDeep: Color(0xFFEAECE5),
+    card: Color(0xFFF9F9F5),
+    ink: Color(0xFF202520),
+    muted: Color(0xFF62685F),
+    faint: Color(0xFF6E756B),
+    line: Color(0xFFDCE0D7),
+    lineStrong: Color(0xFF899184),
+    expense: Color(0xFFA33B39),
+    expenseSoft: Color(0xFFF0E0DC),
+    income: Color(0xFF28614F),
+    incomeSoft: Color(0xFFE0EAE2),
+    accent: Color(0xFF242924),
+    accentSoft: Color(0xFFE6E6DF),
+    gold: Color(0xFFA83228),
+    panel: Color(0xFF242924),
+    onPanel: Color(0xFFF4F3EE),
+    input: Color(0xFFF4F3EE),
+  );
+
+  static const AppPalette dark = AppPalette._(
+    isDark: true,
+    paper: Color(0xFF181C1A),
+    paperDeep: Color(0xFF212623),
+    card: Color(0xFF212623),
+    ink: Color(0xFFF2F0E8),
+    muted: Color(0xFFA8AEA6),
+    faint: Color(0xFF8F968D),
+    line: Color(0xFF333A36),
+    lineStrong: Color(0xFF6E7771),
+    expense: Color(0xFFE39B95),
+    expenseSoft: Color(0xFF382927),
+    income: Color(0xFF8EC3A8),
+    incomeSoft: Color(0xFF23382D),
+    accent: Color(0xFFE6E3D8),
+    accentSoft: Color(0xFF2E3430),
+    gold: Color(0xFFD66B61),
+    panel: Color(0xFFE6E3D8),
+    onPanel: Color(0xFF181C1A),
+    input: Color(0xFF212623),
+  );
+
+  static AppPalette of(Brightness brightness) =>
+      brightness == Brightness.dark ? dark : light;
+}
+
 class AppColors {
   const AppColors._();
 
   static Brightness _brightness = Brightness.light;
   static bool get isDark => _brightness == Brightness.dark;
 
-  static Color paper = const Color(0xFFF4F3EE);
-  static Color paperDeep = const Color(0xFFEAECE5);
-  static Color card = const Color(0xFFF9F9F5);
-  static Color ink = const Color(0xFF202520);
-  static Color muted = const Color(0xFF62685F);
-  static Color faint = const Color(0xFF6E756B);
-  static Color line = const Color(0xFFDCE0D7);
-  static Color lineStrong = const Color(0xFF899184);
-  static Color expense = const Color(0xFFA33B39);
-  static Color expenseSoft = const Color(0xFFF0E0DC);
-  static Color income = const Color(0xFF28614F);
-  static Color incomeSoft = const Color(0xFFE0EAE2);
-  static Color accent = const Color(0xFF242924);
-  static Color accentSoft = const Color(0xFFE6E6DF);
-  static Color gold = const Color(0xFFA83228);
-  static Color panel = const Color(0xFF242924);
-  static Color onPanel = const Color(0xFFF4F3EE);
-  static Color input = const Color(0xFFF4F3EE);
+  static Color paper = AppPalette.light.paper;
+  static Color paperDeep = AppPalette.light.paperDeep;
+  static Color card = AppPalette.light.card;
+  static Color ink = AppPalette.light.ink;
+  static Color muted = AppPalette.light.muted;
+  static Color faint = AppPalette.light.faint;
+  static Color line = AppPalette.light.line;
+  static Color lineStrong = AppPalette.light.lineStrong;
+  static Color expense = AppPalette.light.expense;
+  static Color expenseSoft = AppPalette.light.expenseSoft;
+  static Color income = AppPalette.light.income;
+  static Color incomeSoft = AppPalette.light.incomeSoft;
+  static Color accent = AppPalette.light.accent;
+  static Color accentSoft = AppPalette.light.accentSoft;
+  static Color gold = AppPalette.light.gold;
+  static Color panel = AppPalette.light.panel;
+  static Color onPanel = AppPalette.light.onPanel;
+  static Color input = AppPalette.light.input;
 
   static void apply(Brightness brightness) {
     _brightness = brightness;
-    if (brightness == Brightness.dark) {
-      paper = const Color(0xFF181C1A);
-      paperDeep = const Color(0xFF212623);
-      card = const Color(0xFF212623);
-      ink = const Color(0xFFF2F0E8);
-      muted = const Color(0xFFA8AEA6);
-      faint = const Color(0xFF8F968D);
-      line = const Color(0xFF333A36);
-      lineStrong = const Color(0xFF6E7771);
-      expense = const Color(0xFFE39B95);
-      expenseSoft = const Color(0xFF382927);
-      income = const Color(0xFF8EC3A8);
-      incomeSoft = const Color(0xFF23382D);
-      accent = const Color(0xFFE6E3D8);
-      accentSoft = const Color(0xFF2E3430);
-      gold = const Color(0xFFD66B61);
-      panel = const Color(0xFFE6E3D8);
-      onPanel = const Color(0xFF181C1A);
-      input = const Color(0xFF212623);
-    } else {
-      paper = const Color(0xFFF4F3EE);
-      paperDeep = const Color(0xFFEAECE5);
-      card = const Color(0xFFF9F9F5);
-      ink = const Color(0xFF202520);
-      muted = const Color(0xFF62685F);
-      faint = const Color(0xFF6E756B);
-      line = const Color(0xFFDCE0D7);
-      lineStrong = const Color(0xFF899184);
-      expense = const Color(0xFFA33B39);
-      expenseSoft = const Color(0xFFF0E0DC);
-      income = const Color(0xFF28614F);
-      incomeSoft = const Color(0xFFE0EAE2);
-      accent = const Color(0xFF242924);
-      accentSoft = const Color(0xFFE6E6DF);
-      gold = const Color(0xFFA83228);
-      panel = const Color(0xFF242924);
-      onPanel = const Color(0xFFF4F3EE);
-      input = const Color(0xFFF4F3EE);
-    }
+    final palette = AppPalette.of(brightness);
+    paper = palette.paper;
+    paperDeep = palette.paperDeep;
+    card = palette.card;
+    ink = palette.ink;
+    muted = palette.muted;
+    faint = palette.faint;
+    line = palette.line;
+    lineStrong = palette.lineStrong;
+    expense = palette.expense;
+    expenseSoft = palette.expenseSoft;
+    income = palette.income;
+    incomeSoft = palette.incomeSoft;
+    accent = palette.accent;
+    accentSoft = palette.accentSoft;
+    gold = palette.gold;
+    panel = palette.panel;
+    onPanel = palette.onPanel;
+    input = palette.input;
   }
 }
 
@@ -73,25 +144,26 @@ class AppTheme {
   const AppTheme._();
 
   static ThemeData current(Brightness brightness) {
+    final palette = AppPalette.of(brightness);
     final base = ThemeData(
       useMaterial3: true,
       brightness: brightness,
-      scaffoldBackgroundColor: AppColors.paper,
+      scaffoldBackgroundColor: palette.paper,
       colorScheme: ColorScheme(
         brightness: brightness,
-        primary: AppColors.panel,
-        onPrimary: AppColors.onPanel,
-        secondary: AppColors.income,
-        onSecondary: AppColors.onPanel,
-        surface: AppColors.card,
-        onSurface: AppColors.ink,
-        error: AppColors.expense,
-        onError: AppColors.isDark
+        primary: palette.panel,
+        onPrimary: palette.onPanel,
+        secondary: palette.income,
+        onSecondary: palette.onPanel,
+        surface: palette.card,
+        onSurface: palette.ink,
+        error: palette.expense,
+        onError: palette.isDark
             ? const Color(0xFF202520)
             : const Color(0xFFF4F3EE),
-        outline: AppColors.lineStrong,
-        outlineVariant: AppColors.line,
-        surfaceContainerHighest: AppColors.paperDeep,
+        outline: palette.lineStrong,
+        outlineVariant: palette.line,
+        surfaceContainerHighest: palette.paperDeep,
       ),
     );
 
@@ -102,7 +174,7 @@ class AppTheme {
             fontWeight: FontWeight.w600,
             letterSpacing: -2.2,
             height: 1.02,
-            color: AppColors.ink,
+            color: palette.ink,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
           displayMedium: TextStyle(
@@ -110,7 +182,7 @@ class AppTheme {
             fontWeight: FontWeight.w600,
             letterSpacing: -1.4,
             height: 1.08,
-            color: AppColors.ink,
+            color: palette.ink,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
           headlineLarge: TextStyle(
@@ -118,99 +190,99 @@ class AppTheme {
             fontWeight: FontWeight.w600,
             letterSpacing: -0.8,
             height: 1.15,
-            color: AppColors.ink,
+            color: palette.ink,
           ),
           headlineMedium: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.4,
             height: 1.2,
-            color: AppColors.ink,
+            color: palette.ink,
           ),
           titleLarge: TextStyle(
             fontSize: 19,
             fontWeight: FontWeight.w600,
             height: 1.3,
-            color: AppColors.ink,
+            color: palette.ink,
           ),
           titleMedium: TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
             height: 1.35,
-            color: AppColors.ink,
+            color: palette.ink,
           ),
           bodyLarge: TextStyle(
             fontSize: 15,
             height: 1.55,
-            color: AppColors.ink,
+            color: palette.ink,
           ),
           bodyMedium: TextStyle(
             fontSize: 14,
             height: 1.5,
-            color: AppColors.ink,
+            color: palette.ink,
           ),
           bodySmall: TextStyle(
             fontSize: 12,
             height: 1.45,
-            color: AppColors.muted,
+            color: palette.muted,
           ),
           labelLarge: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.1,
-            color: AppColors.ink,
+            color: palette.ink,
           ),
           labelSmall: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.8,
-            color: AppColors.muted,
+            color: palette.muted,
           ),
         )
         .apply(
-          bodyColor: AppColors.ink,
-          displayColor: AppColors.ink,
+          bodyColor: palette.ink,
+          displayColor: palette.ink,
         );
 
     return base.copyWith(
       textTheme: textTheme,
       dividerTheme: DividerThemeData(
-        color: AppColors.line,
+        color: palette.line,
         thickness: 1,
         space: 1,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.input,
+        fillColor: palette.input,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 15,
         ),
-        hintStyle: TextStyle(color: AppColors.faint, fontSize: 14),
+        hintStyle: TextStyle(color: palette.faint, fontSize: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.line),
+          borderSide: BorderSide(color: palette.line),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.accent, width: 1.4),
+          borderSide: BorderSide(color: palette.accent, width: 1.4),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.expense),
+          borderSide: BorderSide(color: palette.expense),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           elevation: 0,
           shadowColor: Colors.transparent,
-          backgroundColor: AppColors.panel,
-          foregroundColor: AppColors.onPanel,
+          backgroundColor: palette.panel,
+          foregroundColor: palette.onPanel,
           minimumSize: const Size(0, 50),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -223,10 +295,10 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.ink,
+          foregroundColor: palette.ink,
           minimumSize: const Size(0, 46),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          side: BorderSide(color: AppColors.lineStrong),
+          side: BorderSide(color: palette.lineStrong),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
           textStyle: const TextStyle(
             fontSize: 14,
@@ -236,7 +308,7 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.ink,
+          foregroundColor: palette.ink,
           textStyle: const TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -246,23 +318,23 @@ class AppTheme {
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
-          foregroundColor: AppColors.ink,
-          highlightColor: AppColors.paperDeep,
+          foregroundColor: palette.ink,
+          highlightColor: palette.paperDeep,
           minimumSize: const Size(48, 48),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.panel,
-        contentTextStyle: TextStyle(color: AppColors.onPanel, fontSize: 13),
+        backgroundColor: palette.panel,
+        contentTextStyle: TextStyle(color: palette.onPanel, fontSize: 13),
         behavior: SnackBarBehavior.floating,
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        actionTextColor: AppColors.onPanel,
+        actionTextColor: palette.onPanel,
         insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.card,
+        backgroundColor: palette.card,
         elevation: 0,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
@@ -278,25 +350,25 @@ class AppTheme {
         modalBarrierColor: const Color(0xFF202520).withValues(alpha: 0.48),
       ),
       datePickerTheme: DatePickerThemeData(
-        backgroundColor: AppColors.card,
+        backgroundColor: palette.card,
         elevation: 0,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        headerBackgroundColor: AppColors.paperDeep,
-        headerForegroundColor: AppColors.ink,
+        headerBackgroundColor: palette.paperDeep,
+        headerForegroundColor: palette.ink,
         dayShape: WidgetStatePropertyAll(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        todayForegroundColor: WidgetStatePropertyAll(AppColors.accent),
-        todayBorder: BorderSide(color: AppColors.accent),
+        todayForegroundColor: WidgetStatePropertyAll(palette.accent),
+        todayBorder: BorderSide(color: palette.accent),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.card,
+        backgroundColor: palette.card,
         elevation: 0,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: AppColors.accentSoft,
+        indicatorColor: palette.accentSoft,
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
         ),
@@ -307,21 +379,21 @@ class AppTheme {
                 ? FontWeight.w600
                 : FontWeight.w500,
             color: states.contains(WidgetState.selected)
-                ? AppColors.accent
-                : AppColors.muted,
+                ? palette.accent
+                : palette.muted,
           ),
         ),
         iconTheme: WidgetStateProperty.resolveWith(
           (states) => IconThemeData(
             size: 22,
             color: states.contains(WidgetState.selected)
-                ? AppColors.accent
-                : AppColors.muted,
+                ? palette.accent
+                : palette.muted,
           ),
         ),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: AppColors.accent,
+        color: palette.accent,
       ),
     );
   }

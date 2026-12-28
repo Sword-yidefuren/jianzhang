@@ -32,6 +32,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
   var _date = DateTime.now();
   final _merchant = TextEditingController();
   final _note = TextEditingController();
+  bool _saving = false;
 
   List<Category> get _categories => _direction == EntryDirection.expense
       ? expenseCategories
@@ -88,11 +89,16 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
   }
 
   Future<void> _pickDate() async {
+    final firstDate = DateTime(2000);
+    final lastDate = DateTime(2100, 12, 31);
+    final initialDate = _date.isBefore(firstDate)
+        ? firstDate
+        : (_date.isAfter(lastDate) ? lastDate : _date);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -107,11 +113,13 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
   }
 
   void _save() {
+    if (_saving) return;
     final cents = Money.tryParseToCents(_amount);
     if (cents == null || cents <= 0) {
       setState(() => _step = 1);
       return;
     }
+    _saving = true;
     widget.controller.addManual(
       occurredAt: _date,
       direction: _direction,
@@ -170,7 +178,7 @@ class _DetailedEntryFlowState extends State<DetailedEntryFlow> {
                 child: SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: !_validAmount
+                    onPressed: (!_validAmount || _saving)
                         ? null
                         : _step == 1
                         ? _amountNext

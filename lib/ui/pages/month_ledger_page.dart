@@ -69,12 +69,26 @@ class _MonthLedgerPageState extends State<MonthLedgerPage> {
     return groups;
   }
 
+  List<_MonthListItem> _flattenGroups(List<_DayGroup> groups) {
+    final items = <_MonthListItem>[];
+    for (var i = 0; i < groups.length; i++) {
+      final group = groups[i];
+      items.add(_DayHeaderItem(group: group, isFirst: i == 0));
+      for (final entry in group.entries) {
+        items.add(_EntryItem(entry: entry));
+      }
+    }
+    return items;
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
+        Theme.of(context);
+        MediaQuery.platformBrightnessOf(context);
         final groups = _groupEntries(controller.monthEntries);
         final hidden = controller.amountsHidden;
         final summary = controller.summary;
@@ -91,6 +105,9 @@ class _MonthLedgerPageState extends State<MonthLedgerPage> {
                   })
                   .toList()
             : const <PlannedBillInstance>[];
+        final listItems = _showPlannedOnly
+            ? const <_MonthListItem>[]
+            : _flattenGroups(groups);
         return Scaffold(
           appBar: AppBar(
             backgroundColor: AppColors.paper,
@@ -116,151 +133,216 @@ class _MonthLedgerPageState extends State<MonthLedgerPage> {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-            children: [
-              Text(
-                hidden
-                    ? '已记 ${summary.count} 笔 · 支出 •••• · 收入 ••••'
-                    : '已记 ${summary.count} 笔 · 支出 ${Money.format(summary.expenseCents)} · 收入 ${Money.format(summary.incomeCents)}',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: AppColors.muted,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _searchController,
-                onChanged: _onSearchChanged,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: '搜索账目或日期',
-                  prefixIcon: Icon(
-                    Icons.search_rounded,
-                    size: 20,
-                    color: AppColors.muted,
-                  ),
-                  suffixIcon: _searchController.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清空搜索',
-                          onPressed: _clearSearch,
-                          icon: const Icon(Icons.close_rounded, size: 18),
+          body: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        hidden
+                            ? '已记 ${summary.count} 笔 · 支出 •••• · 收入 ••••'
+                            : '已记 ${summary.count} 笔 · 支出 ${Money.format(summary.expenseCents)} · 收入 ${Money.format(summary.incomeCents)}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _searchController,
+                        onChanged: _onSearchChanged,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: '搜索账目或日期',
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                            color: AppColors.muted,
+                          ),
+                          suffixIcon: _searchController.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: '清空搜索',
+                                  onPressed: _clearSearch,
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _FilterChip(
+                            label: '全部',
+                            selected:
+                                !_showPlannedOnly && controller.filter == null,
+                            onTap: () {
+                              setState(() => _showPlannedOnly = false);
+                              controller.setFilter(null);
+                            },
+                          ),
+                          _FilterChip(
+                            label: '支出',
+                            selected:
+                                !_showPlannedOnly &&
+                                controller.filter == EntryDirection.expense,
+                            onTap: () {
+                              setState(() => _showPlannedOnly = false);
+                              controller.setFilter(EntryDirection.expense);
+                            },
+                          ),
+                          _FilterChip(
+                            label: '收入',
+                            selected:
+                                !_showPlannedOnly &&
+                                controller.filter == EntryDirection.income,
+                            onTap: () {
+                              setState(() => _showPlannedOnly = false);
+                              controller.setFilter(EntryDirection.income);
+                            },
+                          ),
+                          _FilterChip(
+                            key: const Key('month-filter-planned'),
+                            label: '待扣',
+                            selected: _showPlannedOnly,
+                            onTap: () =>
+                                setState(() => _showPlannedOnly = true),
+                          ),
+                          if (controller.search.isNotEmpty ||
+                              controller.filter != null ||
+                              _showPlannedOnly)
+                            TextButton(
+                              onPressed: () {
+                                _debounce?.cancel();
+                                _searchController.clear();
+                                controller.clearFilters();
+                                setState(() => _showPlannedOnly = false);
+                              },
+                              child: const Text('清空筛选'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _FilterChip(
-                    label: '全部',
-                    selected: !_showPlannedOnly && controller.filter == null,
-                    onTap: () {
-                      setState(() => _showPlannedOnly = false);
-                      controller.setFilter(null);
-                    },
-                  ),
-                  _FilterChip(
-                    label: '支出',
-                    selected:
-                        !_showPlannedOnly &&
-                        controller.filter == EntryDirection.expense,
-                    onTap: () {
-                      setState(() => _showPlannedOnly = false);
-                      controller.setFilter(EntryDirection.expense);
-                    },
-                  ),
-                  _FilterChip(
-                    label: '收入',
-                    selected:
-                        !_showPlannedOnly &&
-                        controller.filter == EntryDirection.income,
-                    onTap: () {
-                      setState(() => _showPlannedOnly = false);
-                      controller.setFilter(EntryDirection.income);
-                    },
-                  ),
-                  _FilterChip(
-                    key: const Key('month-filter-planned'),
-                    label: '待扣',
-                    selected: _showPlannedOnly,
-                    onTap: () => setState(() => _showPlannedOnly = true),
-                  ),
-                  if (controller.search.isNotEmpty ||
-                      controller.filter != null ||
-                      _showPlannedOnly)
-                    TextButton(
-                      onPressed: () {
-                        _debounce?.cancel();
-                        _searchController.clear();
-                        controller.clearFilters();
-                        setState(() => _showPlannedOnly = false);
-                      },
-                      child: const Text('清空筛选'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              if (_showPlannedOnly) ...[
+              if (_showPlannedOnly)
                 if (monthPlanned.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 40),
-                    child: Center(
-                      child: Text(
-                        controller.search.isNotEmpty
-                            ? '没有匹配的待扣计划'
-                            : '这个月没有待扣计划',
-                        style: TextStyle(fontSize: 14, color: AppColors.muted),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 40, 20, 40),
+                    sliver: SliverToBoxAdapter(
+                      child: Center(
+                        child: Text(
+                          controller.search.isNotEmpty
+                              ? '没有匹配的待扣计划'
+                              : '这个月没有待扣计划',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.muted,
+                          ),
+                        ),
                       ),
                     ),
                   )
                 else
-                  for (final plan in monthPlanned) ...[
-                    _MonthPlannedCard(
-                      item: plan,
-                      controller: controller,
-                      hideAmount: hidden,
-                      today: today,
-                      onJumpToTimeline: () {
-                        controller.selectDay(plan.dueDate);
-                        Navigator.of(context).pop();
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    sliver: SliverList.builder(
+                      itemCount: monthPlanned.length,
+                      itemBuilder: (context, index) {
+                        final plan = monthPlanned[index];
+                        return Padding(
+                          padding: EdgeInsets.only(
+                            bottom: index < monthPlanned.length - 1 ? 10 : 0,
+                          ),
+                          child: _MonthPlannedCard(
+                            item: plan,
+                            controller: controller,
+                            hideAmount: hidden,
+                            today: today,
+                            onJumpToTimeline: () {
+                              controller.selectDay(plan.dueDate);
+                              Navigator.of(context).pop();
+                            },
+                          ),
+                        );
                       },
                     ),
-                    const SizedBox(height: 10),
-                  ],
-              ] else if (groups.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 40),
-                  child: Center(
-                    child: Text(
-                      controller.search.isNotEmpty || controller.filter != null
-                          ? '没有匹配的账目'
-                          : '这个月还没有账目',
-                      style: TextStyle(fontSize: 14, color: AppColors.muted),
+                  )
+              else if (listItems.isEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 40, 20, 40),
+                  sliver: SliverToBoxAdapter(
+                    child: Center(
+                      child: Text(
+                        controller.search.isNotEmpty ||
+                                controller.filter != null
+                            ? '没有匹配的账目'
+                            : '这个月还没有账目',
+                        style: TextStyle(fontSize: 14, color: AppColors.muted),
+                      ),
                     ),
                   ),
                 )
               else
-                for (final group in groups)
-                  _DayGroupSection(
-                    group: group,
-                    controller: controller,
-                    hideAmount: hidden,
-                    onJumpToTimeline: () {
-                      controller.selectDay(group.date);
-                      Navigator.of(context).pop();
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                  sliver: SliverList.builder(
+                    itemCount: listItems.length,
+                    itemBuilder: (context, index) {
+                      final item = listItems[index];
+                      return switch (item) {
+                        _DayHeaderItem(:final group, :final isFirst) =>
+                          _DayGroupHeader(
+                            group: group,
+                            isFirst: isFirst,
+                            hideAmount: hidden,
+                            onJumpToTimeline: () {
+                              controller.selectDay(group.date);
+                              Navigator.of(context).pop();
+                            },
+                          ),
+                        _EntryItem(:final entry) => _MonthEntryRow(
+                          entry: entry,
+                          controller: controller,
+                          hideAmount: hidden,
+                        ),
+                      };
                     },
                   ),
+                ),
             ],
           ),
         );
       },
     );
   }
+}
+
+sealed class _MonthListItem {
+  const _MonthListItem();
+}
+
+final class _DayHeaderItem extends _MonthListItem {
+  const _DayHeaderItem({required this.group, required this.isFirst});
+
+  final _DayGroup group;
+  final bool isFirst;
+}
+
+final class _EntryItem extends _MonthListItem {
+  const _EntryItem({required this.entry});
+
+  final LedgerEntry entry;
 }
 
 class _DayGroup {
@@ -279,16 +361,16 @@ class _DayGroup {
   );
 }
 
-class _DayGroupSection extends StatelessWidget {
-  const _DayGroupSection({
+class _DayGroupHeader extends StatelessWidget {
+  const _DayGroupHeader({
     required this.group,
-    required this.controller,
+    required this.isFirst,
     required this.hideAmount,
     required this.onJumpToTimeline,
   });
 
   final _DayGroup group;
-  final LedgerController controller;
+  final bool isFirst;
   final bool hideAmount;
   final VoidCallback onJumpToTimeline;
 
@@ -299,92 +381,106 @@ class _DayGroupSection extends StatelessWidget {
         ? '${group.entries.length} 笔 · ••••'
         : '${group.entries.length} 笔 · ${net >= 0 ? '+' : '−'}${Money.format(net.abs())}';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      padding: EdgeInsets.only(top: isFirst ? 0 : 20, bottom: 4),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
         children: [
           Wrap(
-            alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 8,
-            runSpacing: 4,
+            runSpacing: 2,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    dayLabel(group.date),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    summaryText,
-                    style: AppTheme.numeric(
-                      size: 12,
-                      weight: FontWeight.w500,
-                      color: net > 0 && !hideAmount
-                          ? AppColors.income
-                          : AppColors.muted,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                ],
+              Text(
+                dayLabel(group.date),
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
               ),
-              TextButton.icon(
-                onPressed: onJumpToTimeline,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  foregroundColor: AppColors.accent,
+              Text(
+                summaryText,
+                style: AppTheme.numeric(
+                  size: 12,
+                  weight: FontWeight.w500,
+                  color: net > 0 && !hideAmount
+                      ? AppColors.income
+                      : AppColors.muted,
+                  letterSpacing: -0.2,
                 ),
-                icon: const Text(
-                  '在时间轴上看',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                label: const Icon(Icons.chevron_right_rounded, size: 15),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          for (final entry in group.entries) ...[
-            Dismissible(
-              key: ValueKey('month-entry-${entry.id}'),
-              direction: DismissDirection.endToStart,
-              background: Container(
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.only(right: 18),
-                decoration: BoxDecoration(
-                  color: AppColors.paperDeep,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.delete_outline_rounded,
-                  color: AppColors.ink,
-                  size: 22,
-                ),
-              ),
-              confirmDismiss: (_) => showConfirmDialog(
-                context,
-                title: '删除这笔账？',
-                message: '删除后无法恢复，统计会立即更新。',
-                confirmLabel: '删除',
-                destructive: true,
-              ),
-              onDismissed: (_) => controller.deleteEntry(entry.id!),
-              child: EntryTile(
-                entry: entry,
-                hideAmount: hideAmount,
-                onTap: () => showEntryEditor(context, controller, entry: entry),
-              ),
+          TextButton.icon(
+            onPressed: onJumpToTimeline,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              foregroundColor: AppColors.accent,
             ),
-            const Divider(height: 1, indent: 44),
-          ],
+            icon: const Text(
+              '在时间轴上看',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            label: const Icon(Icons.chevron_right_rounded, size: 15),
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _MonthEntryRow extends StatelessWidget {
+  const _MonthEntryRow({
+    required this.entry,
+    required this.controller,
+    required this.hideAmount,
+  });
+
+  final LedgerEntry entry;
+  final LedgerController controller;
+  final bool hideAmount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Dismissible(
+          key: ValueKey('month-entry-${entry.id}'),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            alignment: Alignment.centerRight,
+            padding: const EdgeInsets.only(right: 18),
+            decoration: BoxDecoration(
+              color: AppColors.paperDeep,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              Icons.delete_outline_rounded,
+              color: AppColors.ink,
+              size: 22,
+            ),
+          ),
+          confirmDismiss: (_) => showConfirmDialog(
+            context,
+            title: '删除这笔账？',
+            message: '删除后无法恢复，统计会立即更新。',
+            confirmLabel: '删除',
+            destructive: true,
+          ),
+          onDismissed: (_) => controller.deleteEntry(entry.id!),
+          child: EntryTile(
+            entry: entry,
+            hideAmount: hideAmount,
+            onTap: () => showEntryEditor(context, controller, entry: entry),
+          ),
+        ),
+        const Divider(height: 1, indent: 44),
+      ],
     );
   }
 }

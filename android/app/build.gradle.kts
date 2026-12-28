@@ -1,5 +1,7 @@
+import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -37,11 +39,24 @@ android {
         if (keyPropertiesFile.exists()) {
             val keyProperties = Properties()
             FileInputStream(keyPropertiesFile).use { keyProperties.load(it) }
+            val requiredKeys = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+            val missingKeys = requiredKeys.filter { keyProperties.getProperty(it).isNullOrBlank() }
+            if (missingKeys.isNotEmpty()) {
+                throw GradleException(
+                    "android/key.properties 缺少或为空的签名字段：${missingKeys.joinToString(", ")}",
+                )
+            }
+            val storeFileProp = keyProperties.getProperty("storeFile").trim()
+            val candidateStoreFile = File(storeFileProp)
             create("release") {
-                keyAlias = keyProperties.getProperty("keyAlias")
-                keyPassword = keyProperties.getProperty("keyPassword")
-                storeFile = keyProperties.getProperty("storeFile")?.let { file(it) }
-                storePassword = keyProperties.getProperty("storePassword")
+                keyAlias = keyProperties.getProperty("keyAlias").trim()
+                keyPassword = keyProperties.getProperty("keyPassword").trim()
+                storeFile = if (candidateStoreFile.isAbsolute) {
+                    candidateStoreFile
+                } else {
+                    rootProject.file(storeFileProp)
+                }
+                storePassword = keyProperties.getProperty("storePassword").trim()
             }
         }
     }

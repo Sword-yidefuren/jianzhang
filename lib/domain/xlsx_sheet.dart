@@ -88,6 +88,8 @@ class XlsxSheet {
           if (target != null && target.isNotEmpty) {
             final normalized = target.startsWith('/')
                 ? target.substring(1)
+                : target.startsWith('xl/')
+                ? target
                 : 'xl/$target';
             if (_findFile(archive, normalized) != null) return normalized;
           }
@@ -171,11 +173,14 @@ class XlsxSheet {
     return null;
   }
 
+  static const int _maxColumns = 256;
+
   static int _columnIndex(String reference) {
     var column = 0;
     for (final code in reference.codeUnits) {
       if (code < 0x41 || code > 0x5A) break;
       column = column * 26 + (code - 0x40);
+      if (column > _maxColumns) return -1;
     }
     return column - 1;
   }

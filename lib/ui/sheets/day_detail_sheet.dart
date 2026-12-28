@@ -167,78 +167,101 @@ class _DayDetailSheet extends StatelessWidget {
                             ),
                           ),
                         )
-                      : ListView(
+                      : ListView.builder(
                           shrinkWrap: true,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 20,
                             vertical: 4,
                           ),
-                          children: [
-                            for (var i = 0; i < entries.length; i++) ...[
-                              if (i > 0)
-                                const Divider(height: 1, indent: 44),
-                              Dismissible(
-                                key: ValueKey('day-entry-${entries[i].id}'),
-                                direction: DismissDirection.endToStart,
-                                background: Container(
-                                  alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.only(right: 18),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.paperDeep,
-                                    borderRadius: BorderRadius.circular(8),
+                          itemCount:
+                              entries.length +
+                              (plannedBills.isNotEmpty
+                                  ? 1 + plannedBills.length
+                                  : 0),
+                          itemBuilder: (context, index) {
+                            if (index < entries.length) {
+                              final entry = entries[index];
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (index > 0)
+                                    const Divider(height: 1, indent: 44),
+                                  Dismissible(
+                                    key: ValueKey('day-entry-${entry.id}'),
+                                    direction: DismissDirection.endToStart,
+                                    background: Container(
+                                      alignment: Alignment.centerRight,
+                                      padding: const EdgeInsets.only(right: 18),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.paperDeep,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Icon(
+                                        Icons.delete_outline_rounded,
+                                        color: AppColors.ink,
+                                        size: 22,
+                                      ),
+                                    ),
+                                    confirmDismiss: (_) => showConfirmDialog(
+                                      context,
+                                      title: '删除这笔账？',
+                                      message: '删除后无法恢复，统计会立即更新。',
+                                      confirmLabel: '删除',
+                                      destructive: true,
+                                    ),
+                                    onDismissed: (_) =>
+                                        controller.deleteEntry(entry.id!),
+                                    child: EntryTile(
+                                      entry: entry,
+                                      dense: true,
+                                      hideAmount: hidden,
+                                      onTap: () => showEntryEditor(
+                                        context,
+                                        controller,
+                                        entry: entry,
+                                      ),
+                                    ),
                                   ),
-                                  child: Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: AppColors.ink,
-                                    size: 22,
+                                ],
+                              );
+                            }
+                            if (index == entries.length) {
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (entries.isNotEmpty) ...[
+                                    const SizedBox(height: 12),
+                                    const Divider(height: 1),
+                                  ],
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      0,
+                                      12,
+                                      0,
+                                      6,
+                                    ),
+                                    child: Text(
+                                      '待扣计划',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                confirmDismiss: (_) => showConfirmDialog(
-                                  context,
-                                  title: '删除这笔账？',
-                                  message: '删除后无法恢复，统计会立即更新。',
-                                  confirmLabel: '删除',
-                                  destructive: true,
-                                ),
-                                onDismissed: (_) =>
-                                    controller.deleteEntry(entries[i].id!),
-                                child: EntryTile(
-                                  entry: entries[i],
-                                  dense: true,
-                                  hideAmount: hidden,
-                                  onTap: () => showEntryEditor(
-                                    context,
-                                    controller,
-                                    entry: entries[i],
-                                  ),
-                                ),
-                              ),
-                            ],
-                            if (plannedBills.isNotEmpty) ...[
-                              if (entries.isNotEmpty) ...[
-                                const SizedBox(height: 12),
-                                const Divider(height: 1),
-                              ],
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(0, 12, 0, 6),
-                                child: Text(
-                                  '待扣计划',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.muted,
-                                  ),
-                                ),
-                              ),
-                              for (final plan in plannedBills)
-                                _DayPlannedTile(
-                                  item: plan,
-                                  controller: controller,
-                                  hidden: hidden,
-                                  today: today,
-                                ),
-                            ],
-                          ],
+                                ],
+                              );
+                            }
+                            final plan =
+                                plannedBills[index - entries.length - 1];
+                            return _DayPlannedTile(
+                              item: plan,
+                              controller: controller,
+                              hidden: hidden,
+                              today: today,
+                            );
+                          },
                         ),
                 ),
                 Padding(
