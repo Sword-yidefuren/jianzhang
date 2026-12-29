@@ -62,7 +62,13 @@ class _JianzhangAppState extends State<JianzhangApp>
       animation: widget.controller,
       builder: (context, _) {
         final brightness = _effectiveBrightness(context);
-        AppColors.apply(brightness);
+        final themeColorId = widget.controller.themeColorId;
+        final customSeed = widget.controller.customThemeSeed;
+        AppColors.apply(
+          brightness,
+          themeId: themeColorId,
+          customSeed: customSeed,
+        );
         final dark = brightness == Brightness.dark;
         SystemChrome.setSystemUIOverlayStyle(
           SystemUiOverlayStyle(
@@ -78,8 +84,16 @@ class _JianzhangAppState extends State<JianzhangApp>
         return MaterialApp(
           title: '简账',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.current(Brightness.light),
-          darkTheme: AppTheme.current(Brightness.dark),
+          theme: AppTheme.current(
+            Brightness.light,
+            themeId: themeColorId,
+            customSeed: customSeed,
+          ),
+          darkTheme: AppTheme.current(
+            Brightness.dark,
+            themeId: themeColorId,
+            customSeed: customSeed,
+          ),
           themeMode: _themeMode,
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],

@@ -4,6 +4,8 @@ import '../core/dates.dart';
 import '../data/ledger_entry.dart';
 import '../data/ledger_store.dart';
 import '../data/recurring_bill.dart';
+import '../domain/ai_config.dart';
+import '../domain/assistant_history_store.dart';
 import '../domain/bill_importer.dart';
 import '../domain/categories.dart';
 import '../domain/quick_parser.dart';
@@ -120,6 +122,9 @@ class LedgerController extends ChangeNotifier {
   String _savingsSlogan = '';
   String _lastEntryMode = 'quick';
   String _themeMode = 'system';
+  String _themeColorId = 'ink';
+  int _customThemeSeed = 0xFF3E6B89;
+  String _assistantIconId = 'gemini_duo';
   bool _amountsHidden = false;
   int _baseAssetsCents = 0;
   int _assetsAnchorEntryId = 0;
@@ -130,6 +135,20 @@ class LedgerController extends ChangeNotifier {
   int _nonEssentialPercent = 5;
   Set<String> _nonEssentialCategories = {...defaultNonEssentialCategories};
   int _currentMonthNonEssentialSpentCents = 0;
+  static const aiSettingKeys = <String>{
+    'ai.enabled',
+    'ai.provider',
+    'ai.baseUrl',
+    'ai.model',
+    'ai.visionModel',
+    'ai.redactDetails',
+  };
+
+  late final AiCredentialStore _aiCredentials =
+      AiCredentialStore.forDatabasePath(store.databasePath);
+  late final AssistantHistoryStore _assistantHistoryStore =
+      AssistantHistoryStore.forDatabasePath(store.databasePath);
+  AiAssistantConfig _aiConfig = const AiAssistantConfig();
   String _chatBgPreset = 'plain';
   String _chatBgImagePath = '';
 
@@ -145,6 +164,8 @@ class LedgerController extends ChangeNotifier {
   String get assetsUpdatedDate => _assetsUpdatedDate;
   int get lockedAssetPercent => _lockedAssetPercent;
   int get nonEssentialPercent => _nonEssentialPercent;
+  AiAssistantConfig get aiConfig => _aiConfig;
+  bool get aiReady => _aiConfig.isConfigured;
   String get chatBgPreset => _chatBgPreset;
   String get chatBgImagePath => _chatBgImagePath;
   int get lockedAssetsCents => totalAssetsCents <= 0
@@ -189,6 +210,9 @@ class LedgerController extends ChangeNotifier {
   String get savingsSlogan => _savingsSlogan;
   String get lastEntryMode => _lastEntryMode;
   String get themeMode => _themeMode;
+  String get themeColorId => _themeColorId;
+  int get customThemeSeed => _customThemeSeed;
+  String get assistantIconId => _assistantIconId;
   bool get salaryEnabled => _salaryEnabled;
   int get salaryCents => _salaryCents;
 
@@ -311,6 +335,30 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setThemeColor(String themeId, {int? customSeed}) {
+    _themeColorId = themeId.trim().isEmpty ? 'ink' : themeId.trim();
+    store.writeSetting('theme.colorId', _themeColorId);
+    if (customSeed != null) {
+      _customThemeSeed = customSeed;
+      store.writeSetting('theme.customSeed', '$_customThemeSeed');
+    }
+    notifyListeners();
+  }
+
+  void setAssistantIcon(String iconId) {
+    _assistantIconId = iconId.trim().isEmpty ? 'gemini_duo' : iconId.trim();
+    store.writeSetting('assistant.iconId', _assistantIconId);
+    notifyListeners();
+  }
+
+  List<StoredAssistantMessage> loadAssistantHistory() =>
+      _assistantHistoryStore.load();
+
+  void saveAssistantHistory(List<StoredAssistantMessage> messages) =>
+      _assistantHistoryStore.save(messages);
+
+  void clearAssistantHistory() => _assistantHistoryStore.clear();
+
   void setAmountsHidden(bool hidden) {
     if (_amountsHidden == hidden) return;
     _amountsHidden = hidden;
@@ -358,6 +406,31 @@ class LedgerController extends ChangeNotifier {
     if (imagePath != null) {
       store.writeSetting('assistant.bgImagePath', _chatBgImagePath);
     }
+    notifyListeners();
+  }
+
+  void saveAiConfig(AiAssistantConfig config) {
+    final trimmedKey = config.apiKey.trim();
+    final sanitized = AiAssistantConfig(
+      enabled: config.enabled,
+      providerId: config.providerId.trim().isEmpty
+          ? 'deepseek'
+          : config.providerId.trim(),
+      baseUrl: config.baseUrl.trim(),
+      model: config.model.trim(),
+      visionModel: config.visionModel.trim(),
+      redactDetails: config.redactDetails,
+      apiKey: trimmedKey,
+    );
+    store.writeSetting('ai.enabled', sanitized.enabled ? '1' : '0');
+    store.writeSetting('ai.provider', sanitized.providerId);
+    store.writeSetting('ai.baseUrl', sanitized.baseUrl);
+    store.writeSetting('ai.model', sanitized.model);
+    store.writeSetting('ai.visionModel', sanitized.visionModel);
+    store.writeSetting('ai.redactDetails', sanitized.redactDetails ? '1' : '0');
+    // API Key 仅写入独立本机凭据文件，绝不写入 SQLite settings 表。
+    _aiCredentials.writeApiKey(trimmedKey);
+    _aiConfig = sanitized;
     notifyListeners();
   }
 
@@ -683,6 +756,10 @@ class LedgerController extends ChangeNotifier {
     _savingsSlogan = store.readSetting('savings.slogan') ?? '';
     _lastEntryMode = store.readSetting('entry.lastMode') ?? 'quick';
     _themeMode = store.readSetting('theme.mode') ?? 'system';
+    _themeColorId = store.readSetting('theme.colorId') ?? 'ink';
+    _customThemeSeed =
+        int.tryParse(store.readSetting('theme.customSeed') ?? '') ?? 0xFF3E6B89;
+    _assistantIconId = store.readSetting('assistant.iconId') ?? 'gemini_duo';
     _amountsHidden = store.readSetting('privacy.amountsHidden') == '1';
     final rawBase =
         store.readSetting('assets.baseCents') ??
@@ -728,6 +805,17 @@ class LedgerController extends ChangeNotifier {
     }
     _chatBgPreset = store.readSetting('assistant.bgPreset') ?? 'plain';
     _chatBgImagePath = store.readSetting('assistant.bgImagePath') ?? '';
+    final aiProvider = store.readSetting('ai.provider') ?? 'deepseek';
+    final preset = aiPresetById(aiProvider);
+    _aiConfig = AiAssistantConfig(
+      enabled: store.readSetting('ai.enabled') == '1',
+      providerId: aiProvider,
+      baseUrl: store.readSetting('ai.baseUrl') ?? preset.defaultBaseUrl,
+      model: store.readSetting('ai.model') ?? preset.defaultModel,
+      visionModel: store.readSetting('ai.visionModel') ?? '',
+      redactDetails: store.readSetting('ai.redactDetails') == '1',
+      apiKey: _aiCredentials.readApiKey(),
+    );
   }
 
   void _ensureAutoSalary(DateTime now) {

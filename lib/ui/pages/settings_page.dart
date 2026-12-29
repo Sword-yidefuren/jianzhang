@@ -14,7 +14,9 @@ import '../../core/money.dart';
 import '../../data/ledger_store.dart';
 import '../../domain/categories.dart';
 import '../../state/ledger_controller.dart';
+import '../pages/ai_settings_page.dart';
 import '../pages/import_page.dart';
+import '../pages/theme_picker_page.dart';
 import '../theme.dart';
 import '../widgets/components.dart';
 import '../widgets/privacy_unlock.dart';
@@ -151,7 +153,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
       store.restoreFrom(
         tempPath,
-        keepSettingKeys: const {'privacy.amountsHidden'},
+        keepSettingKeys: {
+          'privacy.amountsHidden',
+          ...LedgerController.aiSettingKeys,
+        },
       );
       widget.controller.reloadAfterRestore();
       ScaffoldMessenger.of(context)
@@ -360,6 +365,7 @@ class _SettingsPageState extends State<SettingsPage> {
         content: const SingleChildScrollView(
           child: Text(
             '账目和导入文件在本机处理，账本保存在这台设备。本应用已关闭 Android 系统自动云备份，本地账本不会随系统备份上传；换机或重装前请使用「备份整本账本」。\n\n'
+            '如你主动开启「AI 小助手」并填写自己的 API Key，仅在你发问或发送截图时，才会按需把相关汇总/账目或图片发送到你配置的接口服务；API Key 保存在本机独立凭据文件中，不会写入 .sqlite 备份。开启「脱敏模式」后不会发送具体商家名与备注。关闭 AI 或开启「隐藏金额」时不会发出任何请求。\n\n'
             '语音输入使用设备提供的识别服务。本机识别是否可用取决于设备和语言包；选择系统识别时，服务可能联网处理音频，请留意录音时显示的识别模式。\n\n'
             '导出的文件由你选择保存位置，请自行保管，分享后接收方可以读取其中的账目。',
             style: TextStyle(fontSize: 14, height: 1.6),
@@ -395,6 +401,64 @@ class _SettingsPageState extends State<SettingsPage> {
                   _ => '跟随系统',
                 },
                 onTap: _chooseTheme,
+              ),
+              const Divider(height: 1, indent: 66),
+              _SettingRow(
+                icon: Icons.palette_outlined,
+                title: '主题配色',
+                subtitle: themeColorDisplayName(controller.themeColorId),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.lineStrong),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: AppColors.faint,
+                    ),
+                  ],
+                ),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) =>
+                          ThemePickerPage(controller: controller),
+                    ),
+                  );
+                },
+              ),
+              const Divider(height: 1, indent: 66),
+              _SettingRow(
+                icon: Icons.auto_awesome_outlined,
+                title: 'AI 小助手',
+                subtitle: controller.aiReady
+                    ? '${controller.aiConfig.providerLabel} · 已开启'
+                    : (controller.aiConfig.apiKey.trim().isNotEmpty
+                          ? '已配置 · 未开启'
+                          : '未配置，当前使用本机规则'),
+                onTap: () async {
+                  final allowed = await verifyForHiddenSensitiveAction(
+                    context,
+                    controller,
+                    reason: '验证身份以打开 AI 小助手设置',
+                  );
+                  if (!allowed || !context.mounted) return;
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) =>
+                          AiSettingsPage(controller: controller),
+                    ),
+                  );
+                },
               ),
               const Divider(height: 1, indent: 66),
               _SettingRow(
@@ -507,7 +571,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
             title: '隐私与数据',
-            subtitle: '简账 1.9.2',
+            subtitle: '简账 1.10.0',
             onTap: _showPrivacy,
           ),
         ),

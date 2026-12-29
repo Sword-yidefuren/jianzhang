@@ -1,16 +1,26 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/ledger_entry.dart';
 import '../../data/recurring_bill.dart';
+import '../../domain/ai_assistant_engine.dart';
+import '../../domain/ai_client.dart';
+import '../../domain/assistant_actions.dart';
+import '../../domain/assistant_history_store.dart';
+import '../../domain/categories.dart';
 import '../../domain/ledger_assistant.dart';
+import '../../domain/quick_parser.dart';
 import '../../state/ledger_controller.dart';
 import '../../state/voice_service.dart';
+import '../pages/ai_settings_page.dart';
 import '../theme.dart';
+import '../widgets/assistant_markdown.dart';
 import '../widgets/components.dart';
 import '../widgets/crane_fab.dart';
 import '../widgets/privacy_unlock.dart';
@@ -22,6 +32,7 @@ Future<void> showAssistantSheet(
   AssistantScope initialScope = AssistantScope.all,
   String? initialQuestion,
   VoiceService? voiceService,
+  AiChatTransport? aiTransport,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -33,6 +44,7 @@ Future<void> showAssistantSheet(
       initialScope: initialScope,
       initialQuestion: initialQuestion,
       voiceService: voiceService,
+      aiTransport: aiTransport,
     ),
   );
 }
@@ -42,13 +54,25 @@ class _ChatMessage {
     required this.isUser,
     required this.text,
     this.reply,
+    this.aiResult,
     this.rawQuery,
+    this.imageBytes,
+    this.imageAttachment,
+    this.hasImage = false,
+    this.isAiTurn = false,
+    this.restoredAppliedSummary,
   });
 
   final bool isUser;
   String text;
   AssistantReply? reply;
+  AiAssistantResult? aiResult;
   final String? rawQuery;
+  final Uint8List? imageBytes;
+  final AiImageAttachment? imageAttachment;
+  final bool hasImage;
+  final bool isAiTurn;
+  final String? restoredAppliedSummary;
 }
 
 class _AssistantSheet extends StatefulWidget {
@@ -57,12 +81,14 @@ class _AssistantSheet extends StatefulWidget {
     required this.initialScope,
     this.initialQuestion,
     this.voiceService,
+    this.aiTransport,
   });
 
   final LedgerController controller;
   final AssistantScope initialScope;
   final String? initialQuestion;
   final VoiceService? voiceService;
+  final AiChatTransport? aiTransport;
 
   @override
   State<_AssistantSheet> createState() => _AssistantSheetState();
@@ -70,15 +96,34 @@ class _AssistantSheet extends StatefulWidget {
 
 class _AssistantSheetState extends State<_AssistantSheet> {
   static const int _maxVisibleItems = 20;
+  static const int _maxImageBytes = 4 * 1024 * 1024;
+  static const _quickPrompts = <String>[
+    '本月消费复盘',
+    '买 300 元东西超非刚需吗',
+    '最近 7 天钱花哪了',
+    '午饭28 咖啡18 帮我记一下',
+  ];
 
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final List<_ChatMessage> _messages = [];
+  final List<AiHistoryTurn> _aiHistory = [];
+  final Map<String, AssistantBatchStatus> _batchStatuses = {};
+  final Map<String, Set<String>> _batchSelections = {};
+  final Map<String, Map<String, ParsedEntry>> _batchEditedEntries = {};
+  final Map<String, String> _batchAppliedSummaries = {};
+
   late AssistantScope _scope;
   AssistantRange? _prevRange;
   bool _bgPickerOpen = false;
+  bool _preferLocalMode = false;
+  AiImageAttachment? _pendingImage;
+  bool _aiBusy = false;
+  AiCancelToken? _activeCancelToken;
   late final VoiceService _voice;
   bool _voiceListeningForUs = false;
+
+  bool get _useAi => widget.controller.aiReady && !_preferLocalMode;
 
   @override
   void initState() {
@@ -86,6 +131,13 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     _scope = widget.initialScope;
     _voice = widget.voiceService ?? VoiceService.shared;
     _voice.addListener(_onVoiceChanged);
+    _input.addListener(_onInputChanged);
+    _restoreHistory();
+    if (_messages.isNotEmpty && !widget.controller.amountsHidden) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToBottom();
+      });
+    }
     if (widget.initialQuestion != null &&
         widget.initialQuestion!.trim().isNotEmpty &&
         !widget.controller.amountsHidden) {
@@ -95,15 +147,119 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     }
   }
 
+  void _restoreHistory() {
+    final stored = widget.controller.loadAssistantHistory();
+    if (stored.isEmpty) return;
+    for (final item in stored) {
+      final hydrated = <LedgerEntry>[];
+      for (final id in item.entryIds) {
+        final entry = widget.controller.store.byId(id);
+        if (entry != null) hydrated.add(entry);
+      }
+      if (item.isUser) {
+        _messages.add(
+          _ChatMessage(
+            isUser: true,
+            text: item.text,
+            rawQuery: item.rawQuery,
+            hasImage: item.hasImage,
+            isAiTurn: item.isAiTurn,
+          ),
+        );
+        if (item.isAiTurn) {
+          _aiHistory.add(
+            AiHistoryTurn(
+              role: 'user',
+              content: item.hasImage ? '[图片] ${item.text}' : item.text,
+            ),
+          );
+        }
+      } else if (item.isAiTurn) {
+        _messages.add(
+          _ChatMessage(
+            isUser: false,
+            text: item.text,
+            rawQuery: item.rawQuery,
+            isAiTurn: true,
+            restoredAppliedSummary: item.appliedSummary,
+            aiResult: AiAssistantResult(
+              text: item.text,
+              items: hydrated,
+              scopeLabel: item.scopeLabel,
+            ),
+          ),
+        );
+        _aiHistory.add(
+          AiHistoryTurn(role: 'assistant', content: item.text),
+        );
+      } else {
+        _messages.add(
+          _ChatMessage(
+            isUser: false,
+            text: item.text,
+            rawQuery: item.rawQuery,
+            restoredAppliedSummary: item.appliedSummary,
+            reply: AssistantReply(
+              text: item.text,
+              items: hydrated,
+              scopeLabel: item.scopeLabel,
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  void _persistHistory() {
+    final stored = <StoredAssistantMessage>[];
+    for (final m in _messages) {
+      final aiErr = m.aiResult?.error;
+      if (!m.isUser && aiErr != null) continue;
+      final batch = m.aiResult?.actionBatch;
+      final applied = batch != null &&
+              _batchStatuses[batch.id] == AssistantBatchStatus.applied
+          ? (_batchAppliedSummaries[batch.id] ?? '已执行所选操作。')
+          : m.restoredAppliedSummary;
+      final items = m.aiResult?.items ?? m.reply?.items ?? const <LedgerEntry>[];
+      final entryIds = <int>[
+        for (final e in items)
+          if (e.id != null) e.id!,
+      ];
+      final scopeLabel =
+          m.aiResult?.scopeLabel ?? m.reply?.scopeLabel ?? '';
+      stored.add(
+        StoredAssistantMessage(
+          isUser: m.isUser,
+          text: m.text,
+          scopeLabel: scopeLabel,
+          rawQuery: m.rawQuery,
+          hasImage:
+              m.hasImage || m.imageBytes != null || m.imageAttachment != null,
+          entryIds: entryIds,
+          appliedSummary: applied,
+          isAiTurn: m.isAiTurn,
+        ),
+      );
+    }
+    widget.controller.saveAssistantHistory(stored);
+  }
+
   @override
   void dispose() {
+    _activeCancelToken?.cancel();
     _voice.removeListener(_onVoiceChanged);
     if (_voiceListeningForUs && _voice.busy) {
       _voice.cancel();
     }
+    _input.removeListener(_onInputChanged);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onInputChanged() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _onVoiceChanged() {
@@ -126,7 +282,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
   }
 
   Future<void> _toggleVoice() async {
-    if (widget.controller.amountsHidden) return;
+    if (widget.controller.amountsHidden || _aiBusy) return;
     if (_voiceListeningForUs && _voice.busy) {
       await _voice.stop();
       return;
@@ -136,6 +292,90 @@ class _AssistantSheetState extends State<_AssistantSheet> {
       _bgPickerOpen = false;
     });
     await _voice.start(useSystem: false);
+  }
+
+  Future<void> _openAiSettings() async {
+    final allowed = await verifyForHiddenSensitiveAction(
+      context,
+      widget.controller,
+      reason: '验证身份以打开 AI 小助手设置',
+    );
+    if (!allowed || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AiSettingsPage(
+          controller: widget.controller,
+          transport: widget.aiTransport,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickImageAttachment() async {
+    if (widget.controller.amountsHidden || _aiBusy) return;
+    if (!_useAi) {
+      final goSettings = await showDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: const Text('需要开启 AI 模式'),
+          content: const Text(
+            '发支付或账单截图识图记账需要配置自己的大模型 API Key。配置完成后即可直接发送截图生成记账草稿。',
+            style: TextStyle(fontSize: 13.5, height: 1.55),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('暂不'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('去设置'),
+            ),
+          ],
+        ),
+      );
+      if (goSettings == true && mounted) {
+        await _openAiSettings();
+      }
+      return;
+    }
+
+    try {
+      final files = await FilePicker.pickFiles(
+        dialogTitle: '选择支付或账单截图',
+        type: FileType.image,
+      );
+      if (files.isEmpty) return;
+      final picked = files.first;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length > _maxImageBytes) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('图片超过 4 MB，请选择更小的截图后再试')),
+        );
+        return;
+      }
+      final name = picked.name;
+      final ext = p.extension(name).toLowerCase();
+      final mime = switch (ext) {
+        '.png' => 'image/png',
+        '.webp' => 'image/webp',
+        '.gif' => 'image/gif',
+        _ => 'image/jpeg',
+      };
+      setState(() {
+        _pendingImage = AiImageAttachment(
+          bytes: bytes,
+          mimeType: mime,
+          fileName: name,
+        );
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('暂时无法读取所选图片')));
+    }
   }
 
   Future<void> _pickCustomBackground() async {
@@ -167,9 +407,33 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     });
   }
 
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   void _send(String raw, {AssistantRange? overrideRange}) {
-    if (widget.controller.amountsHidden) return;
+    if (widget.controller.amountsHidden || _aiBusy) return;
     final text = raw.trim();
+    final image = overrideRange == null ? _pendingImage : null;
+    if (text.isEmpty && image == null) return;
+
+    if (overrideRange == null && _useAi) {
+      _sendWithAi(text, image: image);
+      return;
+    }
+
+    _sendWithLocal(text, overrideRange: overrideRange);
+  }
+
+  void _sendWithLocal(String text, {AssistantRange? overrideRange}) {
     if (text.isEmpty) return;
     final reply = LedgerAssistant.answer(
       controller: widget.controller,
@@ -186,21 +450,153 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         _ChatMessage(
           isUser: true,
           text: overrideRange != null ? overrideRange.label : text,
+          rawQuery: text,
         ),
       );
       _messages.add(
-        _ChatMessage(isUser: false, text: reply.text, reply: reply, rawQuery: text),
+        _ChatMessage(
+          isUser: false,
+          text: reply.text,
+          reply: reply,
+          rawQuery: text,
+        ),
       );
     });
+    _persistHistory();
     _input.clear();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
-        _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
+    _scrollToBottom();
+  }
+
+  Future<void> _sendWithAi(
+    String text, {
+    AiImageAttachment? image,
+    bool appendUserMessage = true,
+  }) async {
+    final token = AiCancelToken();
+    final displayText = text.isNotEmpty ? text : '识别这张账单截图';
+    setState(() {
+      if (appendUserMessage) {
+        _messages.add(
+          _ChatMessage(
+            isUser: true,
+            text: displayText,
+            rawQuery: text,
+            imageBytes: image?.bytes,
+            imageAttachment: image,
+            hasImage: image != null,
+            isAiTurn: true,
+          ),
+        );
+        _input.clear();
+        _pendingImage = null;
+      }
+      _aiBusy = true;
+      _activeCancelToken = token;
+    });
+    _scrollToBottom();
+
+    final result = await AiAssistantEngine.ask(
+      controller: widget.controller,
+      rawQuery: text,
+      history: List.unmodifiable(_aiHistory),
+      scope: _scope,
+      image: image,
+      transport: widget.aiTransport,
+      cancelToken: token,
+    );
+
+    if (!mounted) return;
+    final batch = result.actionBatch;
+    setState(() {
+      _aiBusy = false;
+      if (identical(_activeCancelToken, token)) {
+        _activeCancelToken = null;
+      }
+      if (batch != null) {
+        _batchStatuses[batch.id] = AssistantBatchStatus.pending;
+        _batchSelections[batch.id] = batch.actions.map((a) => a.id).toSet();
+      }
+      _messages.add(
+        _ChatMessage(
+          isUser: false,
+          text: result.text,
+          aiResult: result,
+          rawQuery: text,
+          imageAttachment: image,
+          isAiTurn: result.error == null && !result.lockedBlocked,
+        ),
+      );
+      if (result.error == null && !result.lockedBlocked) {
+        _aiHistory.add(
+          AiHistoryTurn(
+            role: 'user',
+            content: image != null ? '[图片] $displayText' : displayText,
+          ),
+        );
+        _aiHistory.add(
+          AiHistoryTurn(role: 'assistant', content: result.text),
         );
       }
+    });
+    if (!result.lockedBlocked && result.error == null) {
+      _persistHistory();
+    }
+    _scrollToBottom();
+  }
+
+  Future<void> _editDraftEntry(
+    String batchId,
+    AddEntryAction action,
+  ) async {
+    final current =
+        _batchEditedEntries[batchId]?[action.id] ?? action.entry;
+    final updated = await showDialog<ParsedEntry>(
+      context: context,
+      builder: (_) => _EditDraftDialog(initial: current),
+    );
+    if (updated == null || !mounted) return;
+    setState(() {
+      final map = _batchEditedEntries.putIfAbsent(batchId, () => {});
+      map[action.id] = updated;
+    });
+  }
+
+  void _confirmBatch(AssistantActionBatch batch) {
+    final selected = _batchSelections[batch.id] ?? const <String>{};
+    if (selected.isEmpty) return;
+    final edited = _batchEditedEntries[batch.id] ?? const <String, ParsedEntry>{};
+    final result = batch.applySelected(
+      widget.controller,
+      selected,
+      editedEntries: edited,
+    );
+    setState(() {
+      _batchStatuses[batch.id] = AssistantBatchStatus.applied;
+      _batchAppliedSummaries[batch.id] = result.summary;
+    });
+    _persistHistory();
+  }
+
+  void _dismissBatch(AssistantActionBatch batch) {
+    setState(() {
+      _batchStatuses[batch.id] = AssistantBatchStatus.dismissed;
+    });
+  }
+
+  void _clearConversation() {
+    _activeCancelToken?.cancel();
+    widget.controller.clearAssistantHistory();
+    setState(() {
+      _messages.clear();
+      _aiHistory.clear();
+      _batchStatuses.clear();
+      _batchSelections.clear();
+      _batchEditedEntries.clear();
+      _batchAppliedSummaries.clear();
+      _prevRange = null;
+      _pendingImage = null;
+      _aiBusy = false;
+      _activeCancelToken = null;
     });
   }
 
@@ -255,13 +651,18 @@ class _AssistantSheetState extends State<_AssistantSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * 0.86;
+    Theme.of(context);
+    MediaQuery.platformBrightnessOf(context);
+    final height = MediaQuery.sizeOf(context).height * 0.88;
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
         final hidden = widget.controller.amountsHidden;
         final isNight = widget.controller.chatBgPreset == 'night';
         final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+        final aiReady = widget.controller.aiReady;
+        final modeLabel = _useAi ? widget.controller.aiConfig.providerLabel : '本机';
+
         return Padding(
           padding: EdgeInsets.only(bottom: bottomInset),
           child: Container(
@@ -290,6 +691,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                         AssistantMark(
                           size: 20,
                           color: AppColors.accent,
+                          iconId: widget.controller.assistantIconId,
                         ),
                         const SizedBox(width: 7),
                         Text(
@@ -301,25 +703,60 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.accentSoft,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '本机',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.accent,
+                        InkWell(
+                          key: const Key('assistant-mode-pill'),
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: hidden
+                              ? null
+                              : () {
+                                  if (aiReady) {
+                                    setState(
+                                      () => _preferLocalMode = !_preferLocalMode,
+                                    );
+                                  } else {
+                                    _openAiSettings();
+                                  }
+                                },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.accentSoft,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  modeLabel,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.accent,
+                                  ),
+                                ),
+                                if (aiReady) ...[
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.swap_horiz_rounded,
+                                    size: 12,
+                                    color: AppColors.accent,
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                         ),
                         const Spacer(),
+                        IconButton(
+                          key: const Key('assistant-ai-settings-btn'),
+                          tooltip: 'AI 小助手设置',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: hidden ? null : _openAiSettings,
+                          icon: const Icon(Icons.tune_rounded, size: 19),
+                        ),
                         IconButton(
                           tooltip: '换聊天背景',
                           visualDensity: VisualDensity.compact,
@@ -331,10 +768,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                           IconButton(
                             tooltip: '清空对话',
                             visualDensity: VisualDensity.compact,
-                            onPressed: () => setState(() {
-                              _messages.clear();
-                              _prevRange = null;
-                            }),
+                            onPressed: _clearConversation,
                             icon: const Icon(
                               Icons.delete_outline_rounded,
                               size: 19,
@@ -358,7 +792,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                       child: hidden
                           ? _buildLockedView(isNight)
                           : _messages.isEmpty
-                          ? _buildEmptyView(isNight)
+                          ? _buildEmptyView(isNight, aiReady)
                           : ListView.builder(
                               controller: _scroll,
                               padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
@@ -368,6 +802,44 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                             ),
                     ),
                   ),
+                  if (!hidden && _aiBusy)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.card,
+                        border: Border(top: BorderSide(color: AppColors.line)),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              '正在翻账本并思考…',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _activeCancelToken?.cancel(),
+                            child: const Text('取消'),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (!hidden && _voiceListeningForUs && _voice.busy)
                     Container(
                       width: double.infinity,
@@ -403,6 +875,49 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                           TextButton(
                             onPressed: _voice.stop,
                             child: const Text('结束'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (!hidden && _pendingImage != null)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(14, 8, 12, 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.paper,
+                        border: Border(top: BorderSide(color: AppColors.line)),
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.memory(
+                              _pendingImage!.bytes,
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _pendingImage!.fileName.isNotEmpty
+                                  ? _pendingImage!.fileName
+                                  : '已附加截图',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.ink,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: '移除图片',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                setState(() => _pendingImage = null),
+                            icon: const Icon(Icons.close_rounded, size: 18),
                           ),
                         ],
                       ),
@@ -511,11 +1026,12 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     );
   }
 
-  Widget _buildEmptyView(bool isNight) {
+  Widget _buildEmptyView(bool isNight, bool aiReady) {
     final fg = isNight ? Colors.white : AppColors.ink;
+    final sub = isNight ? const Color(0xFFB7CFC3) : AppColors.muted;
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -528,20 +1044,49 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                     : AppColors.accentSoft,
                 borderRadius: BorderRadius.circular(16),
               ),
+              alignment: Alignment.center,
               child: AssistantMark(
                 size: 24,
                 color: isNight ? Colors.white : AppColors.accent,
+                iconId: widget.controller.assistantIconId,
               ),
             ),
             const SizedBox(height: 10),
             Text(
-              '想找哪一笔？',
+              _useAi ? '有什么想查、想分析，或要记的？' : '想找哪一笔？',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w600,
                 color: fg,
               ),
             ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final prompt in _quickPrompts)
+                  ActionChip(
+                    label: Text(prompt, style: const TextStyle(fontSize: 12)),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _send(prompt),
+                  ),
+              ],
+            ),
+            if (!aiReady) ...[
+              const SizedBox(height: 14),
+              TextButton(
+                key: const Key('assistant-setup-ai-btn'),
+                onPressed: _openAiSettings,
+                child: Text(
+                  '配置 DeepSeek / 大模型，解锁智能复盘与识图记账 →',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: sub),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -564,21 +1109,47 @@ class _AssistantSheetState extends State<_AssistantSheet> {
               bottomRight: Radius.circular(4),
             ),
           ),
-          child: Text(
-            message.text,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.onPanel,
-              height: 1.45,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (message.imageBytes != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 140),
+                    child: Image.memory(
+                      message.imageBytes!,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+              Text(
+                message.text,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: AppColors.onPanel,
+                  height: 1.45,
+                ),
+              ),
+            ],
           ),
         ),
       );
     }
 
     final reply = message.reply;
-    final items = reply?.items ?? const <LedgerEntry>[];
-    final plannedItems = reply?.plannedItems ?? const <PlannedBillInstance>[];
+    final aiResult = message.aiResult;
+    final scopeLabel = aiResult?.scopeLabel ?? reply?.scopeLabel ?? '';
+    final items = aiResult?.items ?? reply?.items ?? const <LedgerEntry>[];
+    final plannedItems =
+        aiResult?.plannedItems ??
+        reply?.plannedItems ??
+        const <PlannedBillInstance>[];
+    final actionBatch = aiResult?.actionBatch;
+    final aiError = aiResult?.error;
+
     final visibleItems = items.length > _maxVisibleItems
         ? items.take(_maxVisibleItems).toList()
         : items;
@@ -592,7 +1163,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
       alignment: Alignment.centerLeft,
       child: Container(
         width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 12, right: 24),
+        margin: const EdgeInsets.only(bottom: 12, right: 20),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: AppColors.card,
@@ -607,18 +1178,22 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (reply != null)
+            if (scopeLabel.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
                   children: [
-                    Text(
-                      reply.scopeLabel,
-                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    Expanded(
+                      child: Text(
+                        scopeLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: AppColors.muted),
+                      ),
                     ),
-                    const Spacer(),
-                    if (reply.clarifyOptions == null &&
-                        reply.recordDraft == null)
+                    if ((items.isNotEmpty || plannedItems.isNotEmpty) &&
+                        reply?.clarifyOptions == null &&
+                        reply?.recordDraft == null)
                       Text(
                         '${items.length + plannedItems.length} 条',
                         style: TextStyle(fontSize: 11, color: AppColors.faint),
@@ -626,14 +1201,103 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                   ],
                 ),
               ),
-            Text(
-              message.text,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppColors.ink,
-                height: 1.5,
+            if (aiError != null)
+              Text(
+                message.text,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: AppColors.expense,
+                  height: 1.5,
+                ),
+              )
+            else
+              AssistantMarkdown(data: message.text),
+            if (actionBatch != null) ...[
+              const SizedBox(height: 10),
+              _buildActionBatchCard(actionBatch),
+            ] else if (message.restoredAppliedSummary != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.incomeSoft,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 16,
+                      color: AppColors.income,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        message.restoredAppliedSummary!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.income,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
+            if (aiError != null && aiError.kind != AiErrorKind.cancelled) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton(
+                    key: const Key('ai-retry-btn'),
+                    onPressed: _aiBusy
+                        ? null
+                        : () => _sendWithAi(
+                            message.rawQuery ?? '',
+                            image: message.imageAttachment,
+                            appendUserMessage: false,
+                          ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                    ),
+                    child: const Text('重试', style: TextStyle(fontSize: 12)),
+                  ),
+                  if (message.imageAttachment == null &&
+                      (message.rawQuery ?? '').trim().isNotEmpty)
+                    FilledButton.tonal(
+                      key: const Key('ai-fallback-local-btn'),
+                      onPressed: _aiBusy
+                          ? null
+                          : () => _sendWithLocal(message.rawQuery!.trim()),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 11),
+                      ),
+                      child: const Text(
+                        '改用本机规则查这句',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  if (aiError.kind == AiErrorKind.authFailed ||
+                      aiError.kind == AiErrorKind.visionUnsupported ||
+                      aiError.kind == AiErrorKind.invalidConfig)
+                    TextButton(
+                      onPressed: _openAiSettings,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      child: const Text('去 AI 设置', style: TextStyle(fontSize: 12)),
+                    ),
+                ],
+              ),
+            ],
             if (items.isNotEmpty) ...[
               const SizedBox(height: 8),
               const Divider(height: 1),
@@ -796,7 +1460,10 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                         minimumSize: const Size(0, 34),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                       ),
-                      child: Text(opt.label, style: const TextStyle(fontSize: 12)),
+                      child: Text(
+                        opt.label,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                 ],
               ),
@@ -813,10 +1480,12 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                       setState(() {
                         _messages[index] = _ChatMessage(
                           isUser: false,
-                          text: '已记入账本：${draft.merchant.isNotEmpty ? draft.merchant : draft.category}。',
+                          text:
+                              '已记入账本：${draft.merchant.isNotEmpty ? draft.merchant : draft.category}。',
                         );
                       });
                       widget.controller.addParsed(draft);
+                      _persistHistory();
                     },
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 34),
@@ -862,7 +1531,329 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     );
   }
 
+  Widget _buildActionBatchCard(AssistantActionBatch batch) {
+    final status = _batchStatuses[batch.id] ?? AssistantBatchStatus.pending;
+    if (status == AssistantBatchStatus.applied) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppColors.incomeSoft,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.check_circle_outline_rounded,
+              size: 16,
+              color: AppColors.income,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                _batchAppliedSummaries[batch.id] ?? '已执行所选操作。',
+                style: TextStyle(fontSize: 12.5, color: AppColors.income),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (status == AssistantBatchStatus.dismissed) {
+      return Text(
+        '已取消，未修改账本。',
+        style: TextStyle(fontSize: 12, color: AppColors.muted),
+      );
+    }
+
+    final selected = _batchSelections.putIfAbsent(
+      batch.id,
+      () => batch.actions.map((a) => a.id).toSet(),
+    );
+    final selectedActions =
+        batch.actions.where((a) => selected.contains(a.id)).toList();
+    final allDeletes =
+        selectedActions.isNotEmpty &&
+        selectedActions.every((a) => a is DeleteEntryAction);
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.paperDeep,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.lineStrong),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            batch.summary,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final action in batch.actions)
+            _buildPendingActionRow(
+              batch.id,
+              action,
+              selected.contains(action.id),
+              (checked) {
+                setState(() {
+                  if (checked) {
+                    selected.add(action.id);
+                  } else {
+                    selected.remove(action.id);
+                  }
+                });
+              },
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              FilledButton(
+                key: const Key('action-batch-confirm'),
+                onPressed: selected.isEmpty ? null : () => _confirmBatch(batch),
+                style: FilledButton.styleFrom(
+                  backgroundColor:
+                      allDeletes ? AppColors.expense : AppColors.accent,
+                  foregroundColor: AppColors.onPanel,
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                child: Text(
+                  '确认执行所选 (${selected.length})',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              OutlinedButton(
+                key: const Key('action-batch-dismiss'),
+                onPressed: () => _dismissBatch(batch),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                child: const Text('取消', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingActionRow(
+    String batchId,
+    AssistantPendingAction action,
+    bool isSelected,
+    ValueChanged<bool> onChanged,
+  ) {
+    Widget body;
+    switch (action) {
+      case AddEntryAction(:final id, :final entry):
+        final current = _batchEditedEntries[batchId]?[id] ?? entry;
+        final title = current.merchant.isNotEmpty
+            ? current.merchant
+            : current.category;
+        final isIncome = current.direction == EntryDirection.income;
+        body = Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  Text(
+                    '${current.category} · ${current.account} · ${current.occurredAt.month}月${current.occurredAt.day}日',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '${isIncome ? '+' : '-'}${Money.format(current.amountCents)}',
+              style: AppTheme.numeric(
+                size: 13,
+                weight: FontWeight.w600,
+                color: isIncome ? AppColors.income : AppColors.ink,
+                letterSpacing: -0.2,
+              ),
+            ),
+            IconButton(
+              tooltip: '微调',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _editDraftEntry(batchId, action),
+              icon: Icon(
+                Icons.edit_outlined,
+                size: 16,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        );
+      case UpdateEntryAction(:final before, :final after, :final reason):
+        final diffs = <String>[
+          if (before.direction != after.direction)
+            '类型：${before.direction.label} → ${after.direction.label}',
+          if (before.amountCents != after.amountCents)
+            '金额：${Money.format(before.amountCents)} → ${Money.format(after.amountCents)}',
+          if (before.category != after.category)
+            '分类：${before.category} → ${after.category}',
+          if (before.account != after.account)
+            '账户：${before.account} → ${after.account}',
+          if (before.merchant != after.merchant)
+            '商家：${before.merchant.isEmpty ? '空' : before.merchant} → ${after.merchant.isEmpty ? '空' : after.merchant}',
+          if (before.note != after.note)
+            '备注：${before.note.isEmpty ? '空' : before.note} → ${after.note.isEmpty ? '空' : after.note}',
+          if (!isSameDay(before.occurredAt, after.occurredAt))
+            '日期：${before.occurredAt.month}月${before.occurredAt.day}日 → ${after.occurredAt.month}月${after.occurredAt.day}日',
+        ];
+        body = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '修改「${before.title}」（${before.occurredAt.month}月${before.occurredAt.day}日）',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            Text(
+              diffs.isEmpty ? '无字段变化' : diffs.join(' · '),
+              style: TextStyle(fontSize: 11.5, color: AppColors.accent),
+            ),
+            if (reason.isNotEmpty)
+              Text(
+                reason,
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
+              ),
+          ],
+        );
+      case DeleteEntryAction(:final target, :final reason):
+        body = Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '删除「${target.title}」',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.expense,
+                    ),
+                  ),
+                  Text(
+                    '${target.occurredAt.month}月${target.occurredAt.day}日 · ${target.category}${reason.isNotEmpty ? ' · $reason' : ''}',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              Money.format(target.amountCents),
+              style: AppTheme.numeric(
+                size: 13,
+                weight: FontWeight.w600,
+                color: AppColors.expense,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ],
+        );
+      case AddRecurringAction(:final rule):
+        final freqDesc = switch (rule.frequency) {
+          RecurringFrequency.monthly => '每月 ${rule.dayOfMonth} 日',
+          RecurringFrequency.yearly =>
+            '每年 ${rule.monthOfYear ?? 1}月${rule.dayOfMonth}日',
+          RecurringFrequency.once =>
+            '${rule.monthOfYear ?? 1}月${rule.dayOfMonth}日（一次性）',
+        };
+        body = Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '新建计划「${rule.title}」',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  Text(
+                    '$freqDesc · ${rule.category} · ${rule.account}',
+                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              Money.format(rule.amountCents),
+              style: AppTheme.numeric(
+                size: 13,
+                weight: FontWeight.w600,
+                color: AppColors.ink,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ],
+        );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 28,
+            height: 28,
+            child: Checkbox(
+              key: Key('action-check-${action.id}'),
+              value: isSelected,
+              onChanged: (v) => onChanged(v ?? false),
+              visualDensity: VisualDensity.compact,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
+
   Widget _buildComposer(bool hidden) {
+    final canSend =
+        !hidden &&
+        !_aiBusy &&
+        (_input.text.trim().isNotEmpty || _pendingImage != null);
+
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
       decoration: BoxDecoration(
@@ -912,7 +1903,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: AppColors.lineStrong),
               ),
-              padding: const EdgeInsets.only(left: 13, right: 4),
+              padding: const EdgeInsets.only(left: 12, right: 2),
               child: Row(
                 children: [
                   Expanded(
@@ -925,7 +1916,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                       decoration: InputDecoration(
                         hintText: hidden
                             ? '验证解锁后可向小助手提问'
-                            : '问一笔、结余，或记一笔',
+                            : (_useAi ? '问账本、记多笔或发图' : '问一笔、结余，或记一笔'),
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
@@ -935,10 +1926,23 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                     ),
                   ),
                   IconButton(
+                    key: const Key('assistant-image-btn'),
+                    tooltip: '发支付截图识图记账',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: hidden || _aiBusy ? null : _pickImageAttachment,
+                    icon: Icon(
+                      Icons.add_photo_alternate_outlined,
+                      size: 19,
+                      color: _pendingImage != null
+                          ? AppColors.accent
+                          : AppColors.muted,
+                    ),
+                  ),
+                  IconButton(
                     key: const Key('assistant-voice'),
                     tooltip: '语音输入',
                     visualDensity: VisualDensity.compact,
-                    onPressed: hidden ? null : _toggleVoice,
+                    onPressed: hidden || _aiBusy ? null : _toggleVoice,
                     icon: Icon(
                       _voiceListeningForUs && _voice.busy
                           ? Icons.stop_circle_outlined
@@ -955,14 +1959,14 @@ class _AssistantSheetState extends State<_AssistantSheet> {
           ),
           const SizedBox(width: 7),
           Material(
-            color: hidden
-                ? AppColors.accent.withValues(alpha: 0.35)
-                : AppColors.accent,
+            color: canSend
+                ? AppColors.accent
+                : AppColors.accent.withValues(alpha: 0.35),
             shape: const CircleBorder(),
             child: InkWell(
               key: const Key('assistant-send'),
               customBorder: const CircleBorder(),
-              onTap: hidden ? null : () => _send(_input.text),
+              onTap: hidden || _aiBusy ? null : () => _send(_input.text),
               child: SizedBox(
                 width: 36,
                 height: 36,
@@ -976,6 +1980,108 @@ class _AssistantSheetState extends State<_AssistantSheet> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EditDraftDialog extends StatefulWidget {
+  const _EditDraftDialog({required this.initial});
+
+  final ParsedEntry initial;
+
+  @override
+  State<_EditDraftDialog> createState() => _EditDraftDialogState();
+}
+
+class _EditDraftDialogState extends State<_EditDraftDialog> {
+  late final TextEditingController _amountCtrl;
+  late final TextEditingController _merchantCtrl;
+  late String _category;
+  String? _amountError;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountCtrl = TextEditingController(
+      text: Money.inputValue(widget.initial.amountCents),
+    );
+    _merchantCtrl = TextEditingController(text: widget.initial.merchant);
+    _category = widget.initial.category;
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _merchantCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cats = widget.initial.direction == EntryDirection.expense
+        ? expenseCategories
+        : incomeCategories;
+    return AlertDialog(
+      title: const Text('微调待记账目'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _merchantCtrl,
+              decoration: const InputDecoration(labelText: '商家 / 标题'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _amountCtrl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                prefixText: '¥ ',
+                labelText: '金额',
+                errorText: _amountError,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final c in cats)
+                  ChoiceChip(
+                    label: Text(c.name, style: const TextStyle(fontSize: 12)),
+                    selected: _category == c.name,
+                    onSelected: (_) => setState(() => _category = c.name),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final cents = Money.tryParseToCents(_amountCtrl.text.trim());
+            if (cents == null || cents <= 0) {
+              setState(() => _amountError = '请输入有效金额');
+              return;
+            }
+            Navigator.of(context).pop(
+              widget.initial.copyWith(
+                amountCents: cents,
+                merchant: _merchantCtrl.text.trim(),
+                category: _category,
+              ),
+            );
+          },
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }

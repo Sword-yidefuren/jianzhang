@@ -241,6 +241,7 @@ class _HomePageState extends State<HomePage> {
             bottom: 56,
             child: PaperCraneFab(
               key: const Key('b2-assistant-fab'),
+              iconId: controller.assistantIconId,
               onTap: () => showAssistantSheet(context, controller),
             ),
           ),

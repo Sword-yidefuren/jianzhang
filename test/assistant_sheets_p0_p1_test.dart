@@ -365,6 +365,7 @@ void main() {
       // 2. 从备份恢复被拦截
       final restoreRow = find.text('从备份恢复');
       await tester.ensureVisible(restoreRow);
+      await tester.pumpAndSettle();
       await tester.tap(restoreRow);
       await tester.pumpAndSettle();
       expect(driver.reasons.last, contains('恢复'));
@@ -372,6 +373,7 @@ void main() {
       // 3. 清空所有账目被拦截，账本未清空且未弹出确认框
       final clearRow = find.text('清空所有账目');
       await tester.ensureVisible(clearRow);
+      await tester.pumpAndSettle();
       await tester.tap(clearRow);
       await tester.pumpAndSettle();
       expect(find.text('全部删除'), findsNothing);
