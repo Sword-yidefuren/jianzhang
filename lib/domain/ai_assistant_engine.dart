@@ -8,6 +8,7 @@ import '../state/ledger_controller.dart';
 import 'ai_client.dart';
 import 'ai_ledger_tools.dart';
 import 'assistant_actions.dart';
+import 'assistant_suggestions.dart';
 import 'categories.dart';
 import 'ledger_assistant.dart';
 
@@ -32,6 +33,18 @@ class AiHistoryTurn {
   final String content;
 }
 
+class AiStreamUpdate {
+  const AiStreamUpdate({
+    required this.content,
+    required this.reasoning,
+    required this.status,
+  });
+
+  final String content;
+  final String reasoning;
+  final String status;
+}
+
 class AiAssistantResult {
   const AiAssistantResult({
     required this.text,
@@ -41,6 +54,9 @@ class AiAssistantResult {
     this.scopeLabel = '',
     this.lockedBlocked = false,
     this.error,
+    this.followUps = const [],
+    this.reasoning = '',
+    this.stopped = false,
   });
 
   final String text;
@@ -50,6 +66,9 @@ class AiAssistantResult {
   final String scopeLabel;
   final bool lockedBlocked;
   final AiClientException? error;
+  final List<String> followUps;
+  final String reasoning;
+  final bool stopped;
 }
 
 /// 混合 AI 账本管家引擎：隐藏金额硬阻断、工具调用多轮取数、写操作仅产出确认卡片。
@@ -67,6 +86,7 @@ class AiAssistantEngine {
     AiImageAttachment? image,
     AiChatTransport? transport,
     AiCancelToken? cancelToken,
+    void Function(AiStreamUpdate update)? onStream,
     DateTime? now,
   }) async {
     // 隐私锁最高优先级：绝对禁止发起任何外网请求或输出账目信息。
@@ -134,18 +154,80 @@ class AiAssistantEngine {
     final modelOverride =
         image != null ? config.effectiveVisionModel : config.model.trim();
 
-    try {
-      String finalContent = '';
-      var rounds = 0;
+    final streamingClient =
+        onStream != null && client is AiStreamingChatTransport ? client : null;
+    var currentContent = '';
+    var currentReasoning = '';
+    var lastReasoning = '';
 
-      while (rounds < _maxToolRounds) {
-        final response = await client.createChatCompletion(
+    Future<AiCompletionResponse> callCompletion({
+      required List<Map<String, dynamic>> reqMessages,
+      List<Map<String, dynamic>>? tools,
+      String initialStatus = '正在思考…',
+    }) async {
+      currentContent = '';
+      currentReasoning = '';
+      if (streamingClient == null) {
+        return client.createChatCompletion(
           config: config,
-          messages: messages,
-          tools: AiLedgerTools.toolDefinitions,
+          messages: reqMessages,
+          tools: tools,
           modelOverride: modelOverride,
           cancelToken: cancelToken,
         );
+      }
+
+      onStream!(
+        AiStreamUpdate(
+          content: '',
+          reasoning: '',
+          status: initialStatus,
+        ),
+      );
+      return streamingClient.streamChatCompletion(
+        config: config,
+        messages: reqMessages,
+        tools: tools,
+        modelOverride: modelOverride,
+        cancelToken: cancelToken,
+        onContent: (delta) {
+          currentContent += delta;
+          onStream(
+            AiStreamUpdate(
+              content: stripFollowUpForDisplay(currentContent),
+              reasoning: currentReasoning,
+              status: '正在输出…',
+            ),
+          );
+        },
+        onReasoning: (delta) {
+          currentReasoning += delta;
+          onStream(
+            AiStreamUpdate(
+              content: stripFollowUpForDisplay(currentContent),
+              reasoning: currentReasoning,
+              status: currentContent.isNotEmpty ? '正在输出…' : '正在思考…',
+            ),
+          );
+        },
+      );
+    }
+
+    try {
+      String finalContent = '';
+      var rounds = 0;
+      var nextStatus = '正在思考…';
+
+      while (rounds < _maxToolRounds) {
+        final response = await callCompletion(
+          reqMessages: messages,
+          tools: AiLedgerTools.toolDefinitions,
+          initialStatus: nextStatus,
+        );
+        final roundReasoning = response.reasoningContent ?? currentReasoning;
+        if (roundReasoning.isNotEmpty) {
+          lastReasoning = roundReasoning;
+        }
 
         if (response.toolCalls.isEmpty) {
           finalContent = response.content.trim();
@@ -174,22 +256,29 @@ class AiAssistantEngine {
             'content': toolResult,
           });
         }
+        nextStatus = ctx.toolSummaryTags.isEmpty
+            ? '已查账本，正在思考…'
+            : '已查${ctx.toolSummaryTags.last}，正在思考…';
         rounds++;
       }
 
       if (finalContent.isEmpty && rounds >= _maxToolRounds) {
-        final summaryResp = await client.createChatCompletion(
-          config: config,
-          messages: messages,
+        final summaryResp = await callCompletion(
+          reqMessages: messages,
           tools: null,
-          modelOverride: modelOverride,
-          cancelToken: cancelToken,
+          initialStatus: nextStatus,
         );
+        final roundReasoning = summaryResp.reasoningContent ?? currentReasoning;
+        if (roundReasoning.isNotEmpty) {
+          lastReasoning = roundReasoning;
+        }
         finalContent = summaryResp.content.trim();
       }
 
-      if (finalContent.isEmpty) {
-        finalContent = ctx.pendingActions.isNotEmpty
+      final extracted = extractFollowUps(finalContent);
+      var displayBody = extracted.body;
+      if (displayBody.isEmpty) {
+        displayBody = ctx.pendingActions.isNotEmpty
             ? '已整理好操作草稿，请核对下方确认卡片。'
             : '已查询完成，暂未生成说明文字。';
       }
@@ -207,13 +296,35 @@ class AiAssistantEngine {
           : '${config.providerLabel} · ${ctx.toolSummaryTags.join('、')}';
 
       return AiAssistantResult(
-        text: finalContent,
+        text: displayBody,
         items: List.unmodifiable(ctx.referencedEntries),
         plannedItems: List.unmodifiable(ctx.referencedPlanned),
         actionBatch: batch,
         scopeLabel: scopeLabel,
+        followUps: extracted.followUps,
+        reasoning: lastReasoning,
       );
     } on AiClientException catch (e) {
+      if (e.kind == AiErrorKind.cancelled && currentContent.trim().isNotEmpty) {
+        final partialBody = stripFollowUpForDisplay(currentContent).trimRight();
+        final stoppedText = partialBody.isEmpty
+            ? '*（已停止生成）*'
+            : '$partialBody\n\n*（已停止生成）*';
+        final scopeLabel = ctx.toolSummaryTags.isEmpty
+            ? '${config.providerLabel} · 已停止'
+            : '${config.providerLabel} · ${ctx.toolSummaryTags.join('、')} · 已停止';
+        return AiAssistantResult(
+          text: stoppedText,
+          items: List.unmodifiable(ctx.referencedEntries),
+          plannedItems: List.unmodifiable(ctx.referencedPlanned),
+          actionBatch: null,
+          scopeLabel: scopeLabel,
+          reasoning: lastReasoning.isNotEmpty
+              ? lastReasoning
+              : currentReasoning,
+          stopped: true,
+        );
+      }
       return AiAssistantResult(
         text: e.message,
         scopeLabel: '${config.providerLabel} · 请求未完成',
@@ -250,6 +361,7 @@ $scopeHint。
 2. 所有写/改/删操作都不会直接落库，你只能调用 propose_* 工具生成确认卡片，并提醒用户核对点击确认。
 3. 用户要修改或删除已有账目时，先调用 query_entries 找到准确的 entry_id，再调用 propose_update_entry 或 propose_delete_entry。
 4. 用户说一段包含多笔消费/收入的话，或发送支付/账单截图时，提取金额、方向、日期、商家、账户、分类后调用 propose_add_entries 批量生成草稿。
-5. 回答适合手机小屏阅读，可用简洁 Markdown（小标题、加粗、短列表、行内代码）排版，表格最多 3~4 列，不要多余客套。''';
+5. 回答适合手机小屏阅读，可用简洁 Markdown（小标题、加粗、短列表、行内代码）排版，表格最多 3~4 列，不要多余客套。
+6. 回答末尾可另起一行输出「〔追问〕问题1｜问题2｜问题3」，给出 2~3 个用户最可能接着问的简短问题（每个不超过 14 个字，要能直接发给你）；只在有价值时输出，生成确认卡片时可省略。''';
   }
 }

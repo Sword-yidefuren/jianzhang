@@ -1,8 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/dates.dart';
@@ -13,6 +13,7 @@ import '../../domain/ai_assistant_engine.dart';
 import '../../domain/ai_client.dart';
 import '../../domain/assistant_actions.dart';
 import '../../domain/assistant_history_store.dart';
+import '../../domain/assistant_suggestions.dart';
 import '../../domain/categories.dart';
 import '../../domain/ledger_assistant.dart';
 import '../../domain/quick_parser.dart';
@@ -20,6 +21,7 @@ import '../../state/ledger_controller.dart';
 import '../../state/voice_service.dart';
 import '../pages/ai_settings_page.dart';
 import '../theme.dart';
+import '../widgets/assistant_chat_bits.dart';
 import '../widgets/assistant_markdown.dart';
 import '../widgets/components.dart';
 import '../widgets/crane_fab.dart';
@@ -61,6 +63,9 @@ class _ChatMessage {
     this.hasImage = false,
     this.isAiTurn = false,
     this.restoredAppliedSummary,
+    this.isStreaming = false,
+    this.reasoning = '',
+    this.followUps = const [],
   });
 
   final bool isUser;
@@ -73,6 +78,9 @@ class _ChatMessage {
   final bool hasImage;
   final bool isAiTurn;
   final String? restoredAppliedSummary;
+  bool isStreaming;
+  String reasoning;
+  List<String> followUps;
 }
 
 class _AssistantSheet extends StatefulWidget {
@@ -97,14 +105,10 @@ class _AssistantSheet extends StatefulWidget {
 class _AssistantSheetState extends State<_AssistantSheet> {
   static const int _maxVisibleItems = 20;
   static const int _maxImageBytes = 4 * 1024 * 1024;
-  static const _quickPrompts = <String>[
-    '本月消费复盘',
-    '买 300 元东西超非刚需吗',
-    '最近 7 天钱花哪了',
-    '午饭28 咖啡18 帮我记一下',
-  ];
+  static const String _defaultStreamStatus = '正在翻账本并思考…';
 
   final TextEditingController _input = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
   final ScrollController _scroll = ScrollController();
   final List<_ChatMessage> _messages = [];
   final List<AiHistoryTurn> _aiHistory = [];
@@ -119,6 +123,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
   bool _preferLocalMode = false;
   AiImageAttachment? _pendingImage;
   bool _aiBusy = false;
+  String _streamStatus = _defaultStreamStatus;
   AiCancelToken? _activeCancelToken;
   late final VoiceService _voice;
   bool _voiceListeningForUs = false;
@@ -182,10 +187,12 @@ class _AssistantSheetState extends State<_AssistantSheet> {
             rawQuery: item.rawQuery,
             isAiTurn: true,
             restoredAppliedSummary: item.appliedSummary,
+            followUps: item.followUps,
             aiResult: AiAssistantResult(
               text: item.text,
               items: hydrated,
               scopeLabel: item.scopeLabel,
+              followUps: item.followUps,
             ),
           ),
         );
@@ -213,6 +220,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
   void _persistHistory() {
     final stored = <StoredAssistantMessage>[];
     for (final m in _messages) {
+      if (m.isStreaming) continue;
       final aiErr = m.aiResult?.error;
       if (!m.isUser && aiErr != null) continue;
       final batch = m.aiResult?.actionBatch;
@@ -238,6 +246,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
           entryIds: entryIds,
           appliedSummary: applied,
           isAiTurn: m.isAiTurn,
+          followUps: m.followUps,
         ),
       );
     }
@@ -253,6 +262,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     }
     _input.removeListener(_onInputChanged);
     _input.dispose();
+    _inputFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -419,6 +429,149 @@ class _AssistantSheetState extends State<_AssistantSheet> {
     });
   }
 
+  void _maybeAutoScroll() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      final distance =
+          _scroll.position.maxScrollExtent - _scroll.position.pixels;
+      if (distance < 120) {
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      }
+    });
+  }
+
+  void _rebuildAiHistory() {
+    _aiHistory.clear();
+    for (var i = 0; i < _messages.length; i++) {
+      final msg = _messages[i];
+      if (!msg.isUser &&
+          msg.isAiTurn &&
+          !msg.isStreaming &&
+          msg.aiResult?.error == null) {
+        _ChatMessage? userMsg;
+        for (var j = i - 1; j >= 0; j--) {
+          if (_messages[j].isUser) {
+            userMsg = _messages[j];
+            break;
+          }
+        }
+        if (userMsg != null) {
+          final hasImg =
+              userMsg.hasImage ||
+              userMsg.imageBytes != null ||
+              userMsg.imageAttachment != null;
+          _aiHistory.add(
+            AiHistoryTurn(
+              role: 'user',
+              content: hasImg ? '[图片] ${userMsg.text}' : userMsg.text,
+            ),
+          );
+          _aiHistory.add(
+            AiHistoryTurn(role: 'assistant', content: msg.text),
+          );
+        }
+      }
+    }
+  }
+
+  void _clearBatchState(String? batchId) {
+    if (batchId == null) return;
+    _batchStatuses.remove(batchId);
+    _batchSelections.remove(batchId);
+    _batchEditedEntries.remove(batchId);
+    _batchAppliedSummaries.remove(batchId);
+  }
+
+  Future<void> _copyMessageText(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('已复制'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  bool _canRegenerate(int index) {
+    if (index != _messages.length - 1 || _messages.isEmpty) return false;
+    final msg = _messages[index];
+    if (msg.isUser || msg.isStreaming) return false;
+    if (!msg.isAiTurn && msg.aiResult == null) return false;
+    final batch = msg.aiResult?.actionBatch;
+    if (batch != null &&
+        _batchStatuses[batch.id] == AssistantBatchStatus.applied) {
+      return false;
+    }
+    if (msg.restoredAppliedSummary != null) return false;
+    if (msg.hasImage && msg.imageAttachment == null) return false;
+    if (index > 0 &&
+        _messages[index - 1].isUser &&
+        _messages[index - 1].hasImage &&
+        _messages[index - 1].imageAttachment == null) {
+      return false;
+    }
+    return true;
+  }
+
+  bool _canEditResend(int index) {
+    final msg = _messages[index];
+    if (!msg.isUser || msg.isStreaming) return false;
+    for (var i = index + 1; i < _messages.length; i++) {
+      if (_messages[i].isUser) return false;
+    }
+    return true;
+  }
+
+  Future<void> _openMessageActions(int index) async {
+    if (widget.controller.amountsHidden || _aiBusy) return;
+    if (index < 0 || index >= _messages.length) return;
+    final msg = _messages[index];
+    if (msg.isStreaming) return;
+
+    final canRegen = _canRegenerate(index);
+    final canEdit = _canEditResend(index);
+    await showAssistantMessageActions(
+      context,
+      onCopy: () => _copyMessageText(msg.text),
+      onRegenerate: canRegen ? () => _regenerateAt(index) : null,
+      onEdit: canEdit ? () => _editMessageAt(index) : null,
+    );
+  }
+
+  void _regenerateAt(int index) {
+    if (!_canRegenerate(index)) return;
+    final msg = _messages[index];
+    final rawQuery = msg.rawQuery ?? '';
+    final image = msg.imageAttachment;
+    setState(() {
+      _clearBatchState(msg.aiResult?.actionBatch?.id);
+      _messages.removeAt(index);
+      _rebuildAiHistory();
+    });
+    _persistHistory();
+    _sendWithAi(rawQuery, image: image, appendUserMessage: false);
+  }
+
+  void _editMessageAt(int index) {
+    if (!_canEditResend(index)) return;
+    final msg = _messages[index];
+    final text = msg.rawQuery ?? msg.text;
+    final image = msg.imageAttachment;
+    setState(() {
+      for (var i = index; i < _messages.length; i++) {
+        _clearBatchState(_messages[i].aiResult?.actionBatch?.id);
+      }
+      _messages.removeRange(index, _messages.length);
+      _rebuildAiHistory();
+      _input.text = text;
+      _input.selection = TextSelection.collapsed(offset: text.length);
+      _pendingImage = image;
+    });
+    _persistHistory();
+    _inputFocus.requestFocus();
+  }
+
   void _send(String raw, {AssistantRange? overrideRange}) {
     if (widget.controller.amountsHidden || _aiBusy) return;
     final text = raw.trim();
@@ -441,6 +594,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
       scope: _scope,
       prevRange: overrideRange == null ? _prevRange : null,
       overrideRange: overrideRange,
+      now: widget.controller.now,
     );
     if (reply.resolvedRange != null && reply.clarifyOptions == null) {
       _prevRange = reply.resolvedRange;
@@ -474,6 +628,15 @@ class _AssistantSheetState extends State<_AssistantSheet> {
   }) async {
     final token = AiCancelToken();
     final displayText = text.isNotEmpty ? text : '识别这张账单截图';
+    final placeholder = _ChatMessage(
+      isUser: false,
+      text: '',
+      rawQuery: text,
+      imageAttachment: image,
+      hasImage: image != null,
+      isAiTurn: true,
+      isStreaming: true,
+    );
     setState(() {
       if (appendUserMessage) {
         _messages.add(
@@ -490,7 +653,9 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         _input.clear();
         _pendingImage = null;
       }
+      _messages.add(placeholder);
       _aiBusy = true;
+      _streamStatus = _defaultStreamStatus;
       _activeCancelToken = token;
     });
     _scrollToBottom();
@@ -503,10 +668,33 @@ class _AssistantSheetState extends State<_AssistantSheet> {
       image: image,
       transport: widget.aiTransport,
       cancelToken: token,
+      now: widget.controller.now,
+      onStream: (update) {
+        if (!mounted || identical(_activeCancelToken, token) == false) return;
+        setState(() {
+          placeholder.text = update.content;
+          placeholder.reasoning = update.reasoning;
+          _streamStatus = update.status;
+        });
+        _maybeAutoScroll();
+      },
     );
 
     if (!mounted) return;
     final batch = result.actionBatch;
+    final placeholderIdx = _messages.indexWhere(
+      (m) => identical(m, placeholder),
+    );
+    if (placeholderIdx == -1) {
+      setState(() {
+        if (identical(_activeCancelToken, token)) {
+          _aiBusy = false;
+          _activeCancelToken = null;
+        }
+      });
+      return;
+    }
+
     setState(() {
       _aiBusy = false;
       if (identical(_activeCancelToken, token)) {
@@ -516,26 +704,19 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         _batchStatuses[batch.id] = AssistantBatchStatus.pending;
         _batchSelections[batch.id] = batch.actions.map((a) => a.id).toSet();
       }
-      _messages.add(
-        _ChatMessage(
-          isUser: false,
-          text: result.text,
-          aiResult: result,
-          rawQuery: text,
-          imageAttachment: image,
-          isAiTurn: result.error == null && !result.lockedBlocked,
-        ),
+      _messages[placeholderIdx] = _ChatMessage(
+        isUser: false,
+        text: result.text,
+        aiResult: result,
+        rawQuery: text,
+        imageAttachment: image,
+        hasImage: image != null,
+        isAiTurn: result.error == null && !result.lockedBlocked,
+        reasoning: result.reasoning,
+        followUps: result.followUps,
       );
       if (result.error == null && !result.lockedBlocked) {
-        _aiHistory.add(
-          AiHistoryTurn(
-            role: 'user',
-            content: image != null ? '[图片] $displayText' : displayText,
-          ),
-        );
-        _aiHistory.add(
-          AiHistoryTurn(role: 'assistant', content: result.text),
-        );
+        _rebuildAiHistory();
       }
     });
     if (!result.lockedBlocked && result.error == null) {
@@ -596,6 +777,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
       _prevRange = null;
       _pendingImage = null;
       _aiBusy = false;
+      _streamStatus = _defaultStreamStatus;
       _activeCancelToken = null;
     });
   }
@@ -826,7 +1008,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                           const SizedBox(width: 9),
                           Expanded(
                             child: Text(
-                              '正在翻账本并思考…',
+                              _streamStatus,
                               style: TextStyle(
                                 fontSize: 12.5,
                                 color: AppColors.muted,
@@ -834,8 +1016,9 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                             ),
                           ),
                           TextButton(
+                            key: const Key('assistant-stop-btn'),
                             onPressed: () => _activeCancelToken?.cancel(),
-                            child: const Text('取消'),
+                            child: const Text('停止'),
                           ),
                         ],
                       ),
@@ -1067,7 +1250,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                for (final prompt in _quickPrompts)
+                for (final prompt in buildStarterPrompts(widget.controller.now))
                   ActionChip(
                     label: Text(prompt, style: const TextStyle(fontSize: 12)),
                     visualDensity: VisualDensity.compact,
@@ -1094,46 +1277,52 @@ class _AssistantSheetState extends State<_AssistantSheet> {
   }
 
   Widget _buildMessage(_ChatMessage message, int index) {
+    final canLongPress =
+        !widget.controller.amountsHidden && !_aiBusy && !message.isStreaming;
+
     if (message.isUser) {
       return Align(
         alignment: Alignment.centerRight,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 10, left: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            color: AppColors.accent,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(18),
-              topRight: Radius.circular(18),
-              bottomLeft: Radius.circular(18),
-              bottomRight: Radius.circular(4),
+        child: GestureDetector(
+          onLongPress: canLongPress ? () => _openMessageActions(index) : null,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 10, left: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppColors.accent,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(18),
+                topRight: Radius.circular(18),
+                bottomLeft: Radius.circular(18),
+                bottomRight: Radius.circular(4),
+              ),
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (message.imageBytes != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 140),
-                    child: Image.memory(
-                      message.imageBytes!,
-                      fit: BoxFit.cover,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (message.imageBytes != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 140),
+                      child: Image.memory(
+                        message.imageBytes!,
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
+                  const SizedBox(height: 6),
+                ],
+                Text(
+                  message.text,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: AppColors.onPanel,
+                    height: 1.45,
+                  ),
                 ),
-                const SizedBox(height: 6),
               ],
-              Text(
-                message.text,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.onPanel,
-                  height: 1.45,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       );
@@ -1149,6 +1338,12 @@ class _AssistantSheetState extends State<_AssistantSheet> {
         const <PlannedBillInstance>[];
     final actionBatch = aiResult?.actionBatch;
     final aiError = aiResult?.error;
+    final showFollowUps =
+        !widget.controller.amountsHidden &&
+        !_aiBusy &&
+        !message.isStreaming &&
+        index == _messages.length - 1 &&
+        message.followUps.isNotEmpty;
 
     final visibleItems = items.length > _maxVisibleItems
         ? items.take(_maxVisibleItems).toList()
@@ -1159,59 +1354,74 @@ class _AssistantSheetState extends State<_AssistantSheet> {
       groups.putIfAbsent(d, () => []).add(e);
     }
 
-    return Align(
+    final bubble = Align(
       alignment: Alignment.centerLeft,
-      child: Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 12, right: 20),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(18),
-            topRight: Radius.circular(18),
-            bottomRight: Radius.circular(18),
-            bottomLeft: Radius.circular(4),
+      child: GestureDetector(
+        onLongPress: canLongPress ? () => _openMessageActions(index) : null,
+        child: Container(
+          width: double.infinity,
+          margin: EdgeInsets.only(bottom: showFollowUps ? 8 : 12, right: 20),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomRight: Radius.circular(18),
+              bottomLeft: Radius.circular(4),
+            ),
+            border: Border.all(color: AppColors.line),
           ),
-          border: Border.all(color: AppColors.line),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (scopeLabel.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        scopeLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: AppColors.muted),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (scopeLabel.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          scopeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: AppColors.muted),
+                        ),
                       ),
-                    ),
-                    if ((items.isNotEmpty || plannedItems.isNotEmpty) &&
-                        reply?.clarifyOptions == null &&
-                        reply?.recordDraft == null)
-                      Text(
-                        '${items.length + plannedItems.length} 条',
-                        style: TextStyle(fontSize: 11, color: AppColors.faint),
-                      ),
-                  ],
+                      if ((items.isNotEmpty || plannedItems.isNotEmpty) &&
+                          reply?.clarifyOptions == null &&
+                          reply?.recordDraft == null)
+                        Text(
+                          '${items.length + plannedItems.length} 条',
+                          style: TextStyle(fontSize: 11, color: AppColors.faint),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            if (aiError != null)
-              Text(
-                message.text,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.expense,
-                  height: 1.5,
-                ),
-              )
-            else
-              AssistantMarkdown(data: message.text),
+              if (message.reasoning.trim().isNotEmpty) ...[
+                ReasoningPanel(text: message.reasoning),
+                const SizedBox(height: 8),
+              ],
+              if (message.isStreaming && message.text.isEmpty)
+                Text(
+                  _streamStatus,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.muted,
+                    height: 1.5,
+                  ),
+                )
+              else if (aiError != null)
+                Text(
+                  message.text,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: AppColors.expense,
+                    height: 1.5,
+                  ),
+                )
+              else
+                AssistantMarkdown(data: message.text),
             if (actionBatch != null) ...[
               const SizedBox(height: 10),
               _buildActionBatchCard(actionBatch),
@@ -1528,6 +1738,19 @@ class _AssistantSheetState extends State<_AssistantSheet> {
           ],
         ),
       ),
+      ),
+    );
+
+    if (!showFollowUps) return bubble;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        bubble,
+        FollowUpChips(
+          items: message.followUps,
+          onTap: (prompt) => _send(prompt),
+        ),
+      ],
     );
   }
 
@@ -1910,6 +2133,7 @@ class _AssistantSheetState extends State<_AssistantSheet> {
                     child: TextField(
                       key: const Key('assistant-input'),
                       controller: _input,
+                      focusNode: _inputFocus,
                       enabled: !hidden,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (v) => _send(v),

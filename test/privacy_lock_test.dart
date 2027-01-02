@@ -211,9 +211,9 @@ void main() {
       account: '微信',
       merchant: '午餐牛肉面',
     );
+    controller.saveSalarySettings(enabled: true, cents: 1000000);
     controller.setTotalAssets(800000, asOf: today);
     controller.setMonthGoal(300000);
-    controller.saveSalarySettings(enabled: true, cents: 1000000);
     controller.addRecurringRule(
       RecurringRule(
         title: '视频年费',

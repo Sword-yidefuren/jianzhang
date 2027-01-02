@@ -172,6 +172,12 @@ void main() {
           as Map<String, dynamic>;
       expect(overview['month_expense_yuan'], 46.0);
       expect(overview['month_income_yuan'], 8000.0);
+      expect(overview['monthly_baseline_month'], '2026-12');
+      expect(overview['monthly_baseline_date'], '2026-12-29');
+      expect(overview['monthly_baseline_assets_yuan'], 10000.0);
+      expect(overview['monthly_baseline_movable_assets_yuan'], 6000.0);
+      expect(overview['locked_assets_breached'], isFalse);
+      expect(overview['locked_assets_breach_yuan'], 0.0);
       final entriesJson = jsonDecode(toolMsgs[1]['content'] as String)
           as Map<String, dynamic>;
       expect(entriesJson['total_matched'], 2);
@@ -516,5 +522,54 @@ void main() {
     expect(result.error, isNull);
     expect(echoedAssistantMsg, isNotNull);
     expect(echoedAssistantMsg!['reasoning_content'], '先查本月财务全景再回答用户。');
+  });
+
+  test('get_ledger_overview 跌破不可动底线时准确返回基准与触线字段', () async {
+    final controller = _seed(now: now);
+    addTearDown(controller.dispose);
+    controller.addManual(
+      occurredAt: DateTime(2026, 12, 29, 12),
+      direction: EntryDirection.expense,
+      amountCents: 700000,
+      category: '旅行',
+      account: '银行卡',
+    );
+
+    final transport = _FakeTransport((req, idx) async {
+      if (idx == 0) {
+        return const AiCompletionResponse(
+          content: '',
+          toolCalls: [
+            AiToolCall(
+              id: 'c1',
+              name: 'get_ledger_overview',
+              argumentsJson: '{}',
+            ),
+          ],
+        );
+      }
+      final toolMsg = req.messages.firstWhere((m) => m['role'] == 'tool');
+      final overview =
+          jsonDecode(toolMsg['content'] as String) as Map<String, dynamic>;
+      expect(overview['monthly_baseline_month'], '2026-12');
+      expect(overview['monthly_baseline_date'], '2026-12-29');
+      expect(overview['monthly_baseline_assets_yuan'], 10000.0);
+      expect(overview['monthly_baseline_movable_assets_yuan'], 6000.0);
+      expect(overview['locked_assets_yuan'], 4000.0);
+      expect(overview['total_assets_yuan'], 3000.0);
+      expect(overview['movable_assets_yuan'], -1000.0);
+      expect(overview['locked_assets_breached'], isTrue);
+      expect(overview['locked_assets_breach_yuan'], 1000.0);
+      expect(overview['non_essential_cap_yuan'], 300.0);
+      return const AiCompletionResponse(content: '已低于不可动底线。');
+    });
+
+    final result = await AiAssistantEngine.ask(
+      controller: controller,
+      rawQuery: '现在还能花吗',
+      transport: transport,
+      now: now,
+    );
+    expect(result.error, isNull);
   });
 }

@@ -571,7 +571,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: _SettingRow(
             icon: Icons.info_outline_rounded,
             title: '隐私与数据',
-            subtitle: '简账 1.10.0',
+            subtitle: '简账 1.11.0',
             onTap: _showPrivacy,
           ),
         ),

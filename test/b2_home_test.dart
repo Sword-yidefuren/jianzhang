@@ -10,9 +10,14 @@ import 'package:jianzhang/ui/sheets/day_detail_sheet.dart';
 import 'package:jianzhang/ui/widgets/seal_stamp.dart';
 import 'package:jianzhang/ui/widgets/timeline_ruler.dart';
 
+DateTime _baseDay() {
+  final realToday = dateOnly(DateTime.now());
+  return DateTime(realToday.year, realToday.month, 15);
+}
+
 LedgerController _seedController() {
   final store = LedgerStore.inMemory();
-  final today = dateOnly(DateTime.now());
+  final today = _baseDay();
   final yesterday = today.subtract(const Duration(days: 1));
   final lastMonth = DateTime(today.year, today.month - 1, 12, 12);
 
@@ -77,7 +82,7 @@ void main() {
   testWidgets('同月切日不改月支出，跨月切日月概览跟随切换', (tester) async {
     final controller = _seedController();
     await _pump(tester, controller);
-    final today = dateOnly(DateTime.now());
+    final today = _baseDay();
     final yesterday = today.subtract(const Duration(days: 1));
     final thisMonthExpense = controller.summary.expenseCents;
 
@@ -97,7 +102,7 @@ void main() {
   testWidgets('底部明细面板支持切日且关闭后停在原日期', (tester) async {
     final controller = _seedController();
     await _pump(tester, controller);
-    final today = dateOnly(DateTime.now());
+    final today = _baseDay();
     final yesterday = today.subtract(const Duration(days: 1));
 
     await tester.tap(find.byKey(const Key('b2-summary-hit')));
@@ -118,7 +123,7 @@ void main() {
   testWidgets('整月流水支持在时间轴上看并跳回对应日期', (tester) async {
     final controller = _seedController();
     await _pump(tester, controller);
-    final today = dateOnly(DateTime.now());
+    final today = _baseDay();
     final yesterday = today.subtract(const Duration(days: 1));
 
     await tester.tap(find.byKey(const Key('b2-month-ledger-row')));
@@ -176,7 +181,7 @@ void main() {
 
   testWidgets('首页显示本月非刚需剩余并响应隐藏金额，统计页同步遮蔽', (tester) async {
     final controller = _seedController();
-    final today = dateOnly(DateTime.now());
+    final today = _baseDay();
     controller.setTotalAssets(1000000, asOf: today); // 上限 ¥300
     controller.addManual(
       occurredAt: today,

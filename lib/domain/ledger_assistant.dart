@@ -543,7 +543,8 @@ class LedgerAssistant {
           ],
         );
       }
-      final totalAssets = controller.totalAssetsCents;
+      final baselineAssets = controller.monthlyBaselineAssetsCents;
+      final baselineMovable = controller.monthlyBaselineMovableAssetsCents;
       final cap = controller.monthlyNonEssentialCapCents;
       final categories = controller.nonEssentialCategories;
       final usedItems = controller.store
@@ -561,7 +562,7 @@ class LedgerAssistant {
         today: today,
       );
       var text =
-          '按规则（总资产 ${Money.format(totalAssets)}，${controller.lockedAssetPercent}% 不可动 ${Money.format(controller.lockedAssetsCents)}，${100 - controller.lockedAssetPercent}% 可动 ${Money.format(controller.movableAssetsCents)} × ${controller.nonEssentialPercent}%），${month.month}月非刚需上限 ${Money.format(cap)}，已记非刚需 ${Money.format(used)}。';
+          '按本月月初基准（总资产 ${Money.format(baselineAssets)}，${controller.lockedAssetPercent}% 不可动固定 ${Money.format(controller.lockedAssetsCents)}，月初可动 ${Money.format(baselineMovable)} × ${controller.nonEssentialPercent}%），${month.month}月非刚需上限 ${Money.format(cap)}，已记非刚需 ${Money.format(used)}。';
       if (trialCents > 0) {
         final after = left - trialCents;
         text += after < 0
@@ -583,6 +584,10 @@ class LedgerAssistant {
               ? ' 另有本月非刚需待扣 ${Money.format(nePending)}，留出待扣后预计超 ${Money.format(-leftWithPending)}。'
               : ' 另有本月非刚需待扣 ${Money.format(nePending)}，留出待扣后剩 ${Money.format(leftWithPending)}。';
         }
+      }
+      if (controller.isLockedAssetsBreached) {
+        text +=
+            '（提示：当前总资产 ${Money.format(controller.totalAssetsCents)} 已低于不可动底线 ${Money.format(controller.lockedAssetsBreachCents)}。）';
       }
       return AssistantReply(
         text: text,

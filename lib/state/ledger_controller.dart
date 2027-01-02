@@ -69,15 +69,20 @@ class ImportPlan {
 
 class LedgerController extends ChangeNotifier {
   LedgerController(this.store, {DateTime? now})
-    : _selectedMonth = monthStart(now ?? DateTime.now()),
+    : _fixedNow = now,
+      _selectedMonth = monthStart(now ?? DateTime.now()),
       _selectedDay = dateOnly(now ?? DateTime.now()),
       _lastActiveDay = dateOnly(now ?? DateTime.now()) {
+    final initNow = now ?? DateTime.now();
     _loadSettings();
-    _ensureAutoSalary(now ?? DateTime.now());
-    refresh();
+    _ensureAutoSalary(initNow);
+    refresh(now: initNow);
   }
 
   final LedgerStore store;
+  final DateTime? _fixedNow;
+
+  DateTime get now => _fixedNow ?? DateTime.now();
 
   DateTime _selectedMonth;
   DateTime _selectedDay;
@@ -131,6 +136,9 @@ class LedgerController extends ChangeNotifier {
   DateTime? _assetsAnchorDate;
   int _assetsDeltaCents = 0;
   String _assetsUpdatedDate = '';
+  int _monthlyBaselineAssetsCents = 0;
+  String _monthlyBaselineMonth = '';
+  String _monthlyBaselineDate = '';
   int _lockedAssetPercent = 40;
   int _nonEssentialPercent = 5;
   Set<String> _nonEssentialCategories = {...defaultNonEssentialCategories};
@@ -162,20 +170,33 @@ class LedgerController extends ChangeNotifier {
   int get totalAssetsCents =>
       _baseAssetsCents <= 0 ? 0 : _baseAssetsCents + _assetsDeltaCents;
   String get assetsUpdatedDate => _assetsUpdatedDate;
+  int get monthlyBaselineAssetsCents =>
+      _baseAssetsCents <= 0 ? 0 : _monthlyBaselineAssetsCents;
+  String get monthlyBaselineMonth => _monthlyBaselineMonth;
+  String get monthlyBaselineDate => _monthlyBaselineDate;
   int get lockedAssetPercent => _lockedAssetPercent;
   int get nonEssentialPercent => _nonEssentialPercent;
   AiAssistantConfig get aiConfig => _aiConfig;
   bool get aiReady => _aiConfig.isConfigured;
   String get chatBgPreset => _chatBgPreset;
   String get chatBgImagePath => _chatBgImagePath;
-  int get lockedAssetsCents => totalAssetsCents <= 0
+  int get lockedAssetsCents => monthlyBaselineAssetsCents <= 0
       ? 0
-      : (totalAssetsCents * _lockedAssetPercent + 50) ~/ 100;
+      : (monthlyBaselineAssetsCents * _lockedAssetPercent + 50) ~/ 100;
+  int get monthlyBaselineMovableAssetsCents =>
+      monthlyBaselineAssetsCents <= 0
+      ? 0
+      : monthlyBaselineAssetsCents - lockedAssetsCents;
   int get movableAssetsCents =>
-      totalAssetsCents <= 0 ? 0 : totalAssetsCents - lockedAssetsCents;
-  int get monthlyNonEssentialCapCents => movableAssetsCents <= 0
+      _baseAssetsCents <= 0 ? 0 : totalAssetsCents - lockedAssetsCents;
+  bool get isLockedAssetsBreached =>
+      hasTotalAssets && lockedAssetsCents > 0 && movableAssetsCents < 0;
+  int get lockedAssetsBreachCents =>
+      isLockedAssetsBreached ? -movableAssetsCents : 0;
+  int get monthlyNonEssentialCapCents =>
+      monthlyBaselineMovableAssetsCents <= 0
       ? 0
-      : (movableAssetsCents * _nonEssentialPercent + 50) ~/ 100;
+      : (monthlyBaselineMovableAssetsCents * _nonEssentialPercent + 50) ~/ 100;
   Set<String> get nonEssentialCategories =>
       Set.unmodifiable(_nonEssentialCategories);
   int get currentMonthNonEssentialSpentCents =>
@@ -218,7 +239,7 @@ class LedgerController extends ChangeNotifier {
 
   bool get isCurrentMonth => isSameMonth(_selectedMonth, DateTime.now());
 
-  void refresh() {
+  void refresh({DateTime? now}) {
     _allMonthEntries = store.entriesForMonth(_selectedMonth);
     final parsed = parseSearchQuery(_search);
     var visible = _allMonthEntries;
@@ -244,11 +265,11 @@ class LedgerController extends ChangeNotifier {
     _monthEntries = visible;
     _recentEntries = store.recent(limit: 5);
     _summary = store.summaryForMonth(_selectedMonth);
-    final now = DateTime.now();
-    _currentSummary = isSameMonth(_selectedMonth, now)
+    final currentNow = now ?? this.now;
+    _currentSummary = isSameMonth(_selectedMonth, currentNow)
         ? _summary
-        : store.summaryForMonth(now);
-    _currentYearNetCents = store.summaryForYear(now.year).netCents;
+        : store.summaryForMonth(currentNow);
+    _currentYearNetCents = store.summaryForYear(currentNow.year).netCents;
     _expenseCategoryTotals = store.categoryTotals(
       _selectedMonth,
       EntryDirection.expense,
@@ -269,7 +290,7 @@ class LedgerController extends ChangeNotifier {
     _nextPlannedCacheDayKey = null;
     _nextPlannedCacheValue = null;
     _hasNextPlannedCache = false;
-    _recomputeAssetsAndNonEssential(now);
+    _recomputeAssetsAndNonEssential(currentNow);
     _revision++;
     notifyListeners();
   }
@@ -281,19 +302,50 @@ class LedgerController extends ChangeNotifier {
     if (isSameDay(_lastActiveDay, today)) return;
     _lastActiveDay = today;
     _ensureAutoSalary(currentNow);
-    refresh();
+    refresh(now: currentNow);
   }
 
-  void _recomputeAssetsAndNonEssential(DateTime now) {
+  void _writeMonthlyBaseline({required int cents, required DateTime asOf}) {
+    _monthlyBaselineAssetsCents = cents < 0 ? 0 : cents;
+    _monthlyBaselineMonth = _monthKey(asOf);
+    _monthlyBaselineDate = compactDate(asOf);
+    store.writeSetting('assets.baselineCents', '$_monthlyBaselineAssetsCents');
+    store.writeSetting('assets.baselineMonth', _monthlyBaselineMonth);
+    store.writeSetting('assets.baselineDate', _monthlyBaselineDate);
+  }
+
+  void _clearMonthlyBaseline() {
+    _monthlyBaselineAssetsCents = 0;
+    _monthlyBaselineMonth = '';
+    _monthlyBaselineDate = '';
+    store.writeSetting('assets.baselineCents', '0');
+    store.writeSetting('assets.baselineMonth', '');
+    store.writeSetting('assets.baselineDate', '');
+  }
+
+  void _ensureMonthlyAssetBaseline(DateTime currentNow) {
+    if (_baseAssetsCents <= 0) return;
+    final targetMonthStart = monthStart(currentNow);
+    final savedMonthStart = _parseMonthKey(_monthlyBaselineMonth);
+    if (savedMonthStart == null || savedMonthStart.isBefore(targetMonthStart)) {
+      _writeMonthlyBaseline(
+        cents: totalAssetsCents > 0 ? totalAssetsCents : 0,
+        asOf: currentNow,
+      );
+    }
+  }
+
+  void _recomputeAssetsAndNonEssential(DateTime currentNow) {
     _assetsDeltaCents = (_baseAssetsCents > 0 && _assetsAnchorDate != null)
         ? store.netCentsSince(
             afterId: _assetsAnchorEntryId,
             fromDate: _assetsAnchorDate!,
           )
         : 0;
-    final currEntries = isSameMonth(_selectedMonth, now)
+    _ensureMonthlyAssetBaseline(currentNow);
+    final currEntries = isSameMonth(_selectedMonth, currentNow)
         ? _allMonthEntries
-        : store.entriesForMonth(monthStart(now));
+        : store.entriesForMonth(monthStart(currentNow));
     _currentMonthNonEssentialSpentCents = currEntries
         .where(
           (entry) =>
@@ -366,8 +418,13 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setTotalAssets(int cents, {DateTime? asOf}) {
-    final anchor = asOf ?? DateTime.now();
+  void setTotalAssets(
+    int cents, {
+    DateTime? asOf,
+    bool updateMonthlyBaseline = false,
+  }) {
+    final anchor = asOf ?? now;
+    final wasUnset = _baseAssetsCents <= 0 || _monthlyBaselineMonth.isEmpty;
     _baseAssetsCents = cents < 0 ? 0 : cents;
     final anchorAt = _baseAssetsCents > 0 ? anchor.toIso8601String() : '';
     if (_baseAssetsCents > 0) {
@@ -385,7 +442,21 @@ class LedgerController extends ChangeNotifier {
     store.writeSetting('assets.anchorAt', anchorAt);
     store.writeSetting('assets.anchorDate', _assetsUpdatedDate);
     store.writeSetting('assets.updatedDate', _assetsUpdatedDate);
-    _recomputeAssetsAndNonEssential(DateTime.now());
+    if (_baseAssetsCents > 0) {
+      final anchorMonthStart = monthStart(anchor);
+      final savedMonthStart = _parseMonthKey(_monthlyBaselineMonth);
+      final shouldUpdateBaseline =
+          wasUnset ||
+          updateMonthlyBaseline ||
+          savedMonthStart == null ||
+          savedMonthStart.isBefore(anchorMonthStart);
+      if (shouldUpdateBaseline) {
+        _writeMonthlyBaseline(cents: _baseAssetsCents, asOf: anchor);
+      }
+    } else {
+      _clearMonthlyBaseline();
+    }
+    _recomputeAssetsAndNonEssential(anchor);
     notifyListeners();
   }
 
@@ -395,7 +466,7 @@ class LedgerController extends ChangeNotifier {
       'assets.nonEssentialCategories',
       _nonEssentialCategories.join(','),
     );
-    _recomputeAssetsAndNonEssential(DateTime.now());
+    _recomputeAssetsAndNonEssential(now);
     notifyListeners();
   }
 
@@ -766,6 +837,10 @@ class LedgerController extends ChangeNotifier {
         store.readSetting('assets.totalCents');
     _baseAssetsCents = int.tryParse(rawBase ?? '') ?? 0;
     _assetsUpdatedDate = store.readSetting('assets.updatedDate') ?? '';
+    _monthlyBaselineAssetsCents =
+        int.tryParse(store.readSetting('assets.baselineCents') ?? '') ?? 0;
+    _monthlyBaselineMonth = store.readSetting('assets.baselineMonth') ?? '';
+    _monthlyBaselineDate = store.readSetting('assets.baselineDate') ?? '';
     final rawAnchorAt = store.readSetting('assets.anchorAt');
     final rawAnchorDate = (rawAnchorAt != null && rawAnchorAt.isNotEmpty)
         ? rawAnchorAt
@@ -1101,15 +1176,15 @@ class LedgerController extends ChangeNotifier {
 
   void reloadAfterRestore() {
     _loadSettings();
-    final now = DateTime.now();
-    _selectedMonth = monthStart(now);
-    _selectedDay = dateOnly(now);
-    _lastActiveDay = dateOnly(now);
+    final currentNow = now;
+    _selectedMonth = monthStart(currentNow);
+    _selectedDay = dateOnly(currentNow);
+    _lastActiveDay = dateOnly(currentNow);
     _filter = null;
     _search = '';
     _recurringDirty = true;
-    _ensureAutoSalary(now);
-    refresh();
+    _ensureAutoSalary(currentNow);
+    refresh(now: currentNow);
   }
 
   @override

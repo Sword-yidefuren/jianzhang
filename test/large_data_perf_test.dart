@@ -520,11 +520,15 @@ void main() {
     expect(controller.totalAssetsCents, 995000);
 
     // 大额资产纯整数四舍五入
-    controller.setTotalAssets(Money.maxCents, asOf: future.add(const Duration(minutes: 1)));
+    controller.setTotalAssets(
+      Money.maxCents,
+      asOf: future.add(const Duration(minutes: 1)),
+      updateMonthlyBaseline: true,
+    );
     expect(controller.lockedAssetsCents, (Money.maxCents * 40 + 50) ~/ 100);
     expect(
       controller.monthlyNonEssentialCapCents,
-      (controller.movableAssetsCents * 5 + 50) ~/ 100,
+      (controller.monthlyBaselineMovableAssetsCents * 5 + 50) ~/ 100,
     );
 
     // revision 随 refresh 自增

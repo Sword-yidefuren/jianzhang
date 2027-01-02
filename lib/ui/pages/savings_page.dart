@@ -154,19 +154,18 @@ class SavingsPage extends StatelessWidget {
       reason: '验证身份以核对总资产',
     );
     if (!allowed || !context.mounted) return;
-    final current = controller.totalAssetsCents;
-    final value = await showDialog<int>(
+    final result = await showDialog<({int cents, bool updateBaseline})>(
       context: context,
-      builder: (_) => _AmountInputDialog(
-        title: '核对总资产',
-        labelText: '总资产金额',
-        hintText: '例如 10000',
-        initialCents: current,
-        allowZero: true,
+      builder: (_) => _TotalAssetsDialog(
+        initialCents: controller.totalAssetsCents,
+        showUpdateBaselineOption: controller.hasTotalAssets,
       ),
     );
-    if (value == null) return;
-    controller.setTotalAssets(value);
+    if (result == null) return;
+    controller.setTotalAssets(
+      result.cents,
+      updateMonthlyBaseline: result.updateBaseline,
+    );
   }
 
   Future<void> _editNonEssentialCategories(BuildContext context) async {
@@ -498,23 +497,44 @@ class _AssetsCard extends StatelessWidget {
                 style: TextStyle(fontSize: 11.5, color: AppColors.faint),
               ),
             ],
+            if (controller.monthlyBaselineMonth.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                hidden
+                    ? '${controller.monthlyBaselineMonth} 月初基准 ••••'
+                    : '${controller.monthlyBaselineMonth} 月初基准 ${Money.format(controller.monthlyBaselineAssetsCents)}${controller.monthlyBaselineDate.isNotEmpty ? '（锁于 ${controller.monthlyBaselineDate}）' : ''}',
+                style: TextStyle(fontSize: 11.5, color: AppColors.faint),
+              ),
+            ],
             const SizedBox(height: 14),
             _AssetSplitRow(
-              label: '不可动资产（$lockedPct%）',
+              label: '不可动资产（月初 $lockedPct% 固定）',
               value: hidden
                   ? '••••'
                   : Money.format(controller.lockedAssetsCents),
             ),
             const Divider(height: 18),
             _AssetSplitRow(
-              label: '可动资产（$movablePct%）',
+              label: '当前可动资产（实时）',
               value: hidden
                   ? '••••'
                   : Money.format(controller.movableAssetsCents),
+              danger: !hidden && controller.isLockedAssetsBreached,
             ),
+            if (!hidden && controller.isLockedAssetsBreached) ...[
+              const SizedBox(height: 4),
+              Text(
+                '已触及不可动底线 ${Money.format(controller.lockedAssetsBreachCents)}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.expense,
+                ),
+              ),
+            ],
             const Divider(height: 18),
             _AssetSplitRow(
-              label: '本月非刚需上限（可动 $nePct%）',
+              label: '本月非刚需上限（月初可动 $nePct%）',
               value: hidden
                   ? '••••'
                   : Money.format(controller.monthlyNonEssentialCapCents),
@@ -549,7 +569,7 @@ class _AssetsCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '总资产按核对基准随之后的新增收支自动变动；非刚需上限每月独立重算、不结转。',
+              '不可动资产与非刚需上限按月初基准当月固定，跨月自动刷新；当前可动资产随收支实时变动，便于观察安全余量。',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.5,
@@ -568,11 +588,13 @@ class _AssetSplitRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.highlight = false,
+    this.danger = false,
   });
 
   final String label;
   final String value;
   final bool highlight;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -593,8 +615,12 @@ class _AssetSplitRow extends StatelessWidget {
           value,
           style: AppTheme.numeric(
             size: highlight ? 17 : 15,
-            weight: highlight ? FontWeight.w700 : FontWeight.w600,
-            color: highlight ? AppColors.accent : AppColors.ink,
+            weight: (highlight || danger) ? FontWeight.w700 : FontWeight.w600,
+            color: danger
+                ? AppColors.expense
+                : highlight
+                ? AppColors.accent
+                : AppColors.ink,
           ),
         ),
       ],
@@ -803,6 +829,120 @@ class _AmountInputDialogState extends State<_AmountInputDialog> {
         if (widget.initialCents > 0)
           TextButton(
             onPressed: () => Navigator.of(context).pop(0),
+            child: const Text('清除'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _confirm, child: const Text('保存')),
+      ],
+    );
+  }
+}
+
+class _TotalAssetsDialog extends StatefulWidget {
+  const _TotalAssetsDialog({
+    required this.initialCents,
+    required this.showUpdateBaselineOption,
+  });
+
+  final int initialCents;
+  final bool showUpdateBaselineOption;
+
+  @override
+  State<_TotalAssetsDialog> createState() => _TotalAssetsDialogState();
+}
+
+class _TotalAssetsDialogState extends State<_TotalAssetsDialog> {
+  late final TextEditingController _text;
+  bool _updateBaseline = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(
+      text: widget.initialCents > 0 ? Money.inputValue(widget.initialCents) : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final raw = _text.text.trim();
+    if (raw.isEmpty) {
+      Navigator.of(context).pop((cents: 0, updateBaseline: false));
+      return;
+    }
+    final cents = Money.tryParseToCents(raw);
+    if (cents == null || cents < 0) {
+      setState(() => _error = '请输入 0 到 10 亿元之间的金额（最多两位小数）');
+      return;
+    }
+    Navigator.of(
+      context,
+    ).pop((cents: cents, updateBaseline: _updateBaseline));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.showUpdateBaselineOption ? '核对总资产' : '设置总资产'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _text,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              onSubmitted: (_) => _confirm(),
+              decoration: InputDecoration(
+                prefixText: '¥ ',
+                labelText: '总资产金额',
+                hintText: '例如 10000',
+                errorText: _error,
+              ),
+            ),
+            if (widget.showUpdateBaselineOption) ...[
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                key: const Key('update-monthly-baseline-checkbox'),
+                value: _updateBaseline,
+                onChanged: (value) =>
+                    setState(() => _updateBaseline = value ?? false),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text(
+                  '同时更新本月月初基准',
+                  style: TextStyle(fontSize: 13.5),
+                ),
+                subtitle: Text(
+                  '不勾选时仅校正当前总资产，保持本月不可动资产与非刚需上限不变',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.faint),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.initialCents > 0 || widget.showUpdateBaselineOption)
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context).pop((cents: 0, updateBaseline: false)),
             child: const Text('清除'),
           ),
         TextButton(

@@ -13,6 +13,7 @@ class StoredAssistantMessage {
     this.entryIds = const [],
     this.appliedSummary,
     this.isAiTurn = false,
+    this.followUps = const [],
   });
 
   final bool isUser;
@@ -23,6 +24,7 @@ class StoredAssistantMessage {
   final List<int> entryIds;
   final String? appliedSummary;
   final bool isAiTurn;
+  final List<String> followUps;
 
   Map<String, dynamic> toJson() => {
     'isUser': isUser,
@@ -33,6 +35,7 @@ class StoredAssistantMessage {
     if (entryIds.isNotEmpty) 'entryIds': entryIds,
     if (appliedSummary != null) 'appliedSummary': appliedSummary,
     'isAiTurn': isAiTurn,
+    if (followUps.isNotEmpty) 'followUps': followUps,
   };
 
   static StoredAssistantMessage? fromJson(Object? raw) {
@@ -47,6 +50,13 @@ class StoredAssistantMessage {
         if (item is int) entryIds.add(item);
       }
     }
+    final rawFollowUps = raw['followUps'];
+    final followUps = <String>[];
+    if (rawFollowUps is List) {
+      for (final item in rawFollowUps) {
+        if (item is String && item.trim().isNotEmpty) followUps.add(item);
+      }
+    }
     return StoredAssistantMessage(
       isUser: isUser,
       text: text,
@@ -58,6 +68,7 @@ class StoredAssistantMessage {
           ? raw['appliedSummary'] as String
           : null,
       isAiTurn: raw['isAiTurn'] == true,
+      followUps: followUps,
     );
   }
 }

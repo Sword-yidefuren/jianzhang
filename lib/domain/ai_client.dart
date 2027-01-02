@@ -105,18 +105,145 @@ abstract class AiChatTransport {
   });
 }
 
-class HttpAiChatTransport implements AiChatTransport {
-  const HttpAiChatTransport();
-
-  @override
-  Future<AiCompletionResponse> createChatCompletion({
+abstract class AiStreamingChatTransport implements AiChatTransport {
+  Future<AiCompletionResponse> streamChatCompletion({
     required AiAssistantConfig config,
     required List<Map<String, dynamic>> messages,
     List<Map<String, dynamic>>? tools,
     String? modelOverride,
     Duration timeout = const Duration(seconds: 45),
+    Duration idleTimeout = const Duration(seconds: 60),
     AiCancelToken? cancelToken,
-  }) async {
+    void Function(String contentDelta)? onContent,
+    void Function(String reasoningDelta)? onReasoning,
+  });
+}
+
+class _SseToolCallBuilder {
+  String id = '';
+  String name = '';
+  final StringBuffer arguments = StringBuffer();
+}
+
+/// OpenAI 兼容 SSE 流式响应累积器。
+class AiSseAccumulator {
+  AiSseAccumulator({this.onContent, this.onReasoning});
+
+  final void Function(String contentDelta)? onContent;
+  final void Function(String reasoningDelta)? onReasoning;
+
+  final StringBuffer _content = StringBuffer();
+  final StringBuffer _reasoning = StringBuffer();
+  final Map<int, _SseToolCallBuilder> _toolCalls = {};
+  String? _finishReason;
+  bool _done = false;
+
+  bool get done => _done;
+
+  void addLine(String line) {
+    final trimmed = line.trim();
+    if (trimmed.isEmpty || trimmed.startsWith(':')) return;
+    if (!trimmed.startsWith('data:')) return;
+    final data = trimmed.substring(5).trim();
+    if (data.isEmpty) return;
+    if (data == '[DONE]') {
+      _done = true;
+      return;
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(data);
+    } catch (_) {
+      return;
+    }
+    if (decoded is! Map<String, dynamic>) return;
+    final choices = decoded['choices'];
+    if (choices is! List || choices.isEmpty) return;
+    final first = choices.first;
+    if (first is! Map<String, dynamic>) return;
+
+    final finishReason = first['finish_reason'];
+    if (finishReason is String && finishReason.isNotEmpty) {
+      _finishReason = finishReason;
+    }
+
+    final delta = first['delta'];
+    if (delta is! Map<String, dynamic>) return;
+
+    final rawContent = delta['content'];
+    if (rawContent is String && rawContent.isNotEmpty) {
+      _content.write(rawContent);
+      onContent?.call(rawContent);
+    }
+
+    final rawReasoning = delta['reasoning_content'];
+    if (rawReasoning is String && rawReasoning.isNotEmpty) {
+      _reasoning.write(rawReasoning);
+      onReasoning?.call(rawReasoning);
+    }
+
+    final rawTools = delta['tool_calls'];
+    if (rawTools is List) {
+      for (final item in rawTools) {
+        if (item is! Map<String, dynamic>) continue;
+        final index = item['index'] is int ? item['index'] as int : 0;
+        final builder = _toolCalls.putIfAbsent(index, _SseToolCallBuilder.new);
+        final id = item['id'];
+        if (id is String && id.isNotEmpty && builder.id.isEmpty) {
+          builder.id = id;
+        }
+        final fn = item['function'];
+        if (fn is Map<String, dynamic>) {
+          final name = fn['name'];
+          if (name is String && name.isNotEmpty && builder.name.isEmpty) {
+            builder.name = name;
+          }
+          final args = fn['arguments'];
+          if (args is String && args.isNotEmpty) {
+            builder.arguments.write(args);
+          }
+        }
+      }
+    }
+  }
+
+  AiCompletionResponse build() {
+    final sortedKeys = _toolCalls.keys.toList()..sort();
+    final toolCalls = <AiToolCall>[];
+    for (final index in sortedKeys) {
+      final builder = _toolCalls[index]!;
+      final name = builder.name.trim();
+      if (name.isEmpty) continue;
+      final id = builder.id.isNotEmpty ? builder.id : 'call_$index';
+      final args = builder.arguments.toString();
+      toolCalls.add(
+        AiToolCall(
+          id: id,
+          name: name,
+          argumentsJson: args.isEmpty ? '{}' : args,
+        ),
+      );
+    }
+
+    final reasoning = _reasoning.toString();
+    return AiCompletionResponse(
+      content: _content.toString().trim(),
+      toolCalls: toolCalls,
+      finishReason: _finishReason,
+      reasoningContent: reasoning.isEmpty ? null : reasoning,
+    );
+  }
+}
+
+class HttpAiChatTransport implements AiStreamingChatTransport {
+  const HttpAiChatTransport();
+
+  static ({Uri uri, String apiKey, String model}) _prepareRequest({
+    required AiAssistantConfig config,
+    String? modelOverride,
+    AiCancelToken? cancelToken,
+  }) {
     if (cancelToken?.isCancelled ?? false) {
       throw const AiClientException(
         kind: AiErrorKind.cancelled,
@@ -149,34 +276,131 @@ class HttpAiChatTransport implements AiChatTransport {
         message: e.message,
       );
     }
+    return (uri: uri, apiKey: apiKey, model: model);
+  }
 
+  static Map<String, dynamic> _buildPayload({
+    required String model,
+    required List<Map<String, dynamic>> messages,
+    List<Map<String, dynamic>>? tools,
+    required bool stream,
+  }) {
     final payload = <String, dynamic>{
       'model': model,
       'messages': messages,
       'temperature': 0.2,
       'max_tokens': 4096,
+      if (stream) 'stream': true,
     };
     if (tools != null && tools.isNotEmpty) {
       payload['tools'] = tools;
       payload['tool_choice'] = 'auto';
     }
+    return payload;
+  }
+
+  static Future<HttpClientResponse> _sendJsonRequest(
+    HttpClient client,
+    Uri uri,
+    String apiKey,
+    Map<String, dynamic> payload,
+  ) async {
+    final bodyBytes = utf8.encode(jsonEncode(payload));
+    final request = await client.postUrl(uri);
+    request.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'application/json; charset=utf-8',
+    );
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
+    request.contentLength = bodyBytes.length;
+    request.add(bodyBytes);
+    return request.close();
+  }
+
+  static Never _rethrowMappedError(Object error, AiCancelToken? cancelToken) {
+    if (cancelToken?.isCancelled ?? false) {
+      throw const AiClientException(
+        kind: AiErrorKind.cancelled,
+        message: '已取消本次请求。',
+      );
+    }
+    if (error is AiClientException) {
+      throw error;
+    }
+    if (error is TimeoutException) {
+      throw const AiClientException(
+        kind: AiErrorKind.timeout,
+        message: '请求超时了，请稍后重试，或点下方改用本机规则查询。',
+      );
+    }
+    if (error is HandshakeException) {
+      throw AiClientException(
+        kind: AiErrorKind.network,
+        message: '安全连接失败，请检查接口地址和网络环境。',
+        detail: error.message,
+      );
+    }
+    if (error is SocketException) {
+      throw AiClientException(
+        kind: AiErrorKind.network,
+        message: '网络不可用或无法连接接口服务，可改用本机规则查询。',
+        detail: error.message,
+      );
+    }
+    if (error is HttpException) {
+      throw AiClientException(
+        kind: AiErrorKind.network,
+        message: '网络请求中断，请稍后重试。',
+        detail: error.message,
+      );
+    }
+    if (error is FormatException) {
+      throw AiClientException(
+        kind: AiErrorKind.invalidResponse,
+        message: '服务返回了无法解析的内容。',
+        detail: error.message,
+      );
+    }
+    throw AiClientException(
+      kind: AiErrorKind.network,
+      message: '网络请求中断，请稍后重试。',
+      detail: error.toString(),
+    );
+  }
+
+  @override
+  Future<AiCompletionResponse> createChatCompletion({
+    required AiAssistantConfig config,
+    required List<Map<String, dynamic>> messages,
+    List<Map<String, dynamic>>? tools,
+    String? modelOverride,
+    Duration timeout = const Duration(seconds: 45),
+    AiCancelToken? cancelToken,
+  }) async {
+    final prepared = _prepareRequest(
+      config: config,
+      modelOverride: modelOverride,
+      cancelToken: cancelToken,
+    );
+    final payload = _buildPayload(
+      model: prepared.model,
+      messages: messages,
+      tools: tools,
+      stream: false,
+    );
 
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);
     cancelToken?.onCancel(() => client.close(force: true));
 
     try {
-      final bodyBytes = utf8.encode(jsonEncode(payload));
       final responseFuture = () async {
-        final request = await client.postUrl(uri);
-        request.headers.set(
-          HttpHeaders.contentTypeHeader,
-          'application/json; charset=utf-8',
+        final response = await _sendJsonRequest(
+          client,
+          prepared.uri,
+          prepared.apiKey,
+          payload,
         );
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
-        request.contentLength = bodyBytes.length;
-        request.add(bodyBytes);
-        final response = await request.close();
         final text = await response.transform(utf8.decoder).join();
         return (status: response.statusCode, body: text);
       }();
@@ -195,42 +419,122 @@ class HttpAiChatTransport implements AiChatTransport {
 
       return _parseSuccessResponse(result.body);
     } on AiClientException {
-      rethrow;
-    } on TimeoutException {
-      throw const AiClientException(
-        kind: AiErrorKind.timeout,
-        message: '请求超时了，请稍后重试，或点下方改用本机规则查询。',
-      );
-    } on HandshakeException catch (e) {
-      throw AiClientException(
-        kind: AiErrorKind.network,
-        message: '安全连接失败，请检查接口地址和网络环境。',
-        detail: e.message,
-      );
-    } on SocketException catch (e) {
-      throw AiClientException(
-        kind: AiErrorKind.network,
-        message: '网络不可用或无法连接接口服务，可改用本机规则查询。',
-        detail: e.message,
-      );
-    } on HttpException catch (e) {
       if (cancelToken?.isCancelled ?? false) {
         throw const AiClientException(
           kind: AiErrorKind.cancelled,
           message: '已取消本次请求。',
         );
       }
-      throw AiClientException(
-        kind: AiErrorKind.network,
-        message: '网络请求中断，请稍后重试。',
-        detail: e.message,
+      rethrow;
+    } on Object catch (e) {
+      _rethrowMappedError(e, cancelToken);
+    } finally {
+      client.close(force: false);
+    }
+  }
+
+  @override
+  Future<AiCompletionResponse> streamChatCompletion({
+    required AiAssistantConfig config,
+    required List<Map<String, dynamic>> messages,
+    List<Map<String, dynamic>>? tools,
+    String? modelOverride,
+    Duration timeout = const Duration(seconds: 45),
+    Duration idleTimeout = const Duration(seconds: 60),
+    AiCancelToken? cancelToken,
+    void Function(String contentDelta)? onContent,
+    void Function(String reasoningDelta)? onReasoning,
+  }) async {
+    final prepared = _prepareRequest(
+      config: config,
+      modelOverride: modelOverride,
+      cancelToken: cancelToken,
+    );
+    final payload = _buildPayload(
+      model: prepared.model,
+      messages: messages,
+      tools: tools,
+      stream: true,
+    );
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    cancelToken?.onCancel(() => client.close(force: true));
+
+    try {
+      final response = await _sendJsonRequest(
+        client,
+        prepared.uri,
+        prepared.apiKey,
+        payload,
+      ).timeout(timeout);
+
+      if (cancelToken?.isCancelled ?? false) {
+        throw const AiClientException(
+          kind: AiErrorKind.cancelled,
+          message: '已取消本次请求。',
+        );
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final body = await response.transform(utf8.decoder).join().timeout(timeout);
+        throw _mapHttpError(response.statusCode, body);
+      }
+
+      final contentType =
+          response.headers.value(HttpHeaders.contentTypeHeader)?.toLowerCase() ??
+          '';
+      if (!contentType.contains('text/event-stream')) {
+        final body = await response.transform(utf8.decoder).join().timeout(timeout);
+        final parsed = _parseSuccessResponse(body);
+        if (parsed.reasoningContent != null &&
+            parsed.reasoningContent!.isNotEmpty) {
+          onReasoning?.call(parsed.reasoningContent!);
+        }
+        if (parsed.content.isNotEmpty) {
+          onContent?.call(parsed.content);
+        }
+        return parsed;
+      }
+
+      final accumulator = AiSseAccumulator(
+        onContent: onContent,
+        onReasoning: onReasoning,
       );
-    } on FormatException catch (e) {
-      throw AiClientException(
-        kind: AiErrorKind.invalidResponse,
-        message: '服务返回了无法解析的内容。',
-        detail: e.message,
-      );
+      final lineStream = response
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(idleTimeout);
+
+      await for (final line in lineStream) {
+        if (cancelToken?.isCancelled ?? false) {
+          throw const AiClientException(
+            kind: AiErrorKind.cancelled,
+            message: '已取消本次请求。',
+          );
+        }
+        accumulator.addLine(line);
+        if (accumulator.done) break;
+      }
+
+      if (cancelToken?.isCancelled ?? false) {
+        throw const AiClientException(
+          kind: AiErrorKind.cancelled,
+          message: '已取消本次请求。',
+        );
+      }
+
+      return accumulator.build();
+    } on AiClientException {
+      if (cancelToken?.isCancelled ?? false) {
+        throw const AiClientException(
+          kind: AiErrorKind.cancelled,
+          message: '已取消本次请求。',
+        );
+      }
+      rethrow;
+    } on Object catch (e) {
+      _rethrowMappedError(e, cancelToken);
     } finally {
       client.close(force: false);
     }

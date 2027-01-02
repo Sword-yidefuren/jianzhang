@@ -64,7 +64,7 @@ class AiLedgerTools {
       'function': {
         'name': 'get_ledger_overview',
         'description':
-            '获取账本财务全景：总资产、不可动/可动资产、非刚需额度/已花/待扣/剩余、当月与上月及今年收支结余、存钱目标、固定月收入、总笔数和近期计划概况。回答复盘、能不能买、能存多少钱时优先调用。',
+            '获取账本财务全景：总资产、按本月月初基准固定的不可动资产与非刚需上限、实时可动资产（实时总资产减去不可动资产）、非刚需已花/待扣/剩余、当月与上月及今年收支结余、存钱目标、固定月收入、总笔数和近期计划概况。回答复盘、能不能买、能存多少钱时优先调用。',
         'parameters': {
           'type': 'object',
           'properties': {
@@ -369,9 +369,17 @@ class AiLedgerTools {
       'total_entry_count': c.totalCount,
       'has_total_assets': c.hasTotalAssets,
       'total_assets_yuan': _yuan(c.totalAssetsCents),
+      'monthly_baseline_month': c.monthlyBaselineMonth,
+      'monthly_baseline_date': c.monthlyBaselineDate,
+      'monthly_baseline_assets_yuan': _yuan(c.monthlyBaselineAssetsCents),
+      'monthly_baseline_movable_assets_yuan': _yuan(
+        c.monthlyBaselineMovableAssetsCents,
+      ),
       'locked_asset_percent': c.lockedAssetPercent,
       'locked_assets_yuan': _yuan(c.lockedAssetsCents),
       'movable_assets_yuan': _yuan(c.movableAssetsCents),
+      'locked_assets_breached': c.isLockedAssetsBreached,
+      'locked_assets_breach_yuan': _yuan(c.lockedAssetsBreachCents),
       'non_essential_percent': c.nonEssentialPercent,
       'non_essential_categories': neCategories.toList()..sort(),
       'non_essential_cap_yuan': _yuan(cap),
